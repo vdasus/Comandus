@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace Comandus;
+
+internal static class Matchers
+{
+    private static bool IsDigit(char c) => c >= '0' && c <= '9';
+
+    private static int CountDigits(string s, int start, int max = int.MaxValue)
+    {
+        var i = start;
+        while (i < s.Length && i - start < max && IsDigit(s[i])) i++;
+        return i - start;
+    }
+
+    public static ValueMatcher<string> Digits(int min, int max) => ctx =>
+    {
+        var n = CountDigits(ctx.Input, ctx.Start, max);
+        if (n >= min) return ValueMatch<string>.Complete(n, ctx.Input.Substring(ctx.Start, n));
+        if (ctx.Start + n >= ctx.Input.Length) return ValueMatch<string>.Incomplete(n);
+        return ValueMatch<string>.Invalid(n, min == max ? $"expected {min} digits, got {n}" : $"expected at least {min} digits, got {n}");
+    };
+
+    public static ValueMatcher<long> Integer() => ctx =>
+    {
+        var n = CountDigits(ctx.Input, ctx.Start);
+        if (n == 0) return ValueMatch<long>.Invalid(0, "expected a number");
+        return long.TryParse(ctx.Input.Substring(ctx.Start, n), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            ? ValueMatch<long>.Complete(n, value)
+            : ValueMatch<long>.Invalid(n, "number is too large");
+    };
+
+    // Reads digits[(.|,)digits]. Returns consumed length, or -1 for "incomplete" (separator at the end of input).
+    private static int ReadNumber(string s, int start, out string digits, out bool hasFraction)
+    {
+        var whole = CountDigits(s, start);
+        hasFraction = false;
+        digits = s.Substring(start, whole);
+        if (whole == 0) return 0;
+        var i = start + whole;
+        if (i < s.Length && (s[i] == '.' || s[i] == ','))
+        {
+            var fraction = CountDigits(s, i + 1);
+            if (fraction == 0) return i + 1 >= s.Length ? -1 : whole;
+            hasFraction = true;
+            digits = s.Substring(start, whole) + "." + s.Substring(i + 1, fraction);
+            return whole + 1 + fraction;
+        }
+        return whole;
+    }
+
+    public static ValueMatcher<decimal> Decimal() => ctx =>
+    {
+        var n = ReadNumber(ctx.Input, ctx.Start, out var digits, out _);
+        if (n < 0) return ValueMatch<decimal>.Incomplete(ctx.Remaining);
+        if (n == 0) return ValueMatch<decimal>.Invalid(0, "expected a number");
+        return decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+            ? ValueMatch<decimal>.Complete(n, value)
+            : ValueMatch<decimal>.Invalid(n, "number is too large");
+    };
+
+    public static ValueMatcher<Money> Money(string defaultCurrency, IReadOnlyDictionary<string, string> suffixes, int minorDigits)
+    {
+        var ordered = suffixes.OrderByDescending(s => s.Key.Length).ToArray();
+        var divisor = (decimal)Math.Pow(10, minorDigits);
+        return ctx =>
+        {
+            var s = ctx.Input;
+            var n = ReadNumber(s, ctx.Start, out var digits, out var hasFraction);
+            if (n < 0) return ValueMatch<Money>.Incomplete(ctx.Remaining);
+            if (n == 0) return ValueMatch<Money>.Invalid(0, "expected an amount");
+            if (!decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
+                return ValueMatch<Money>.Invalid(n, "amount is too large");
+            if (!hasFraction) amount /= divisor;
+
+            var at = ctx.Start + n;
+            foreach (var suffix in ordered)
+            {
+                if (at + suffix.Key.Length <= s.Length && string.Compare(s, at, suffix.Key, 0, suffix.Key.Length, StringComparison.OrdinalIgnoreCase) == 0)
+                    return ValueMatch<Money>.Complete(n + suffix.Key.Length, new Money(amount, suffix.Value));
+            }
+            var rest = s.Substring(at);
+            if (rest.Length > 0 && ordered.Any(x => x.Key.Length > rest.Length && x.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase)))
+                return ValueMatch<Money>.Incomplete(ctx.Remaining);
+            return ValueMatch<Money>.Complete(n, new Money(amount, defaultCurrency));
+        };
+    }
+
+    public static ValueMatcher<string> Text() => ctx =>
+    {
+        var text = ctx.ReadText(out var length);
+        return length > 0 ? ValueMatch<string>.Complete(length, text) : ValueMatch<string>.Invalid(0, "expected text");
+    };
+
+    public static ValueMatcher<T> Regex<T>(string pattern, System.Text.RegularExpressions.RegexOptions options, Func<string, bool>? isPrefix, Func<System.Text.RegularExpressions.Match, T> convert)
+    {
+        if (string.IsNullOrEmpty(pattern)) throw new ArgumentException("Pattern must not be empty.", nameof(pattern));
+        var regex = new System.Text.RegularExpressions.Regex(@"\G(?:" + pattern + ")", options | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return ctx =>
+        {
+            var m = regex.Match(ctx.Input, ctx.Start);
+            if (m.Success && m.Length > 0) return ValueMatch<T>.Complete(m.Length, convert(m));
+            var rest = ctx.Rest.TrimEnd();
+            if (isPrefix != null && rest.Length > 0 && isPrefix(rest)) return ValueMatch<T>.Incomplete(rest.Length);
+            return ValueMatch<T>.Invalid(0, "does not match the expected format");
+        };
+    }
+
+    public static ValueMatcher<T> Lookup<T>(Dictionary<string, T> codes)
+    {
+        var ordered = codes.OrderByDescending(c => c.Key.Length).ToArray();
+        return ctx =>
+        {
+            var s = ctx.Input;
+            var rest = ctx.Rest.TrimEnd();
+            // "VC" at the end with codes V and VCA: the operator is still typing VCA.
+            var growing = rest.Length > 0 && ordered.Any(c => c.Key.Length > rest.Length && c.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase));
+            foreach (var code in ordered)
+            {
+                if (ctx.Start + code.Key.Length <= s.Length && string.Compare(s, ctx.Start, code.Key, 0, code.Key.Length, StringComparison.OrdinalIgnoreCase) == 0)
+                    return growing && code.Key.Length < rest.Length ? ValueMatch<T>.Incomplete(rest.Length) : ValueMatch<T>.Complete(code.Key.Length, code.Value);
+            }
+            if (growing) return ValueMatch<T>.Incomplete(rest.Length);
+            return ValueMatch<T>.Invalid(0, "unknown code; expected one of " + string.Join(", ", codes.Keys));
+        };
+    }
+}

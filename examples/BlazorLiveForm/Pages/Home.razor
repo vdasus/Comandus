@@ -1,0 +1,105 @@
+﻿@page "/"
+@using Comandus
+
+<PageTitle>Comandus live form</PageTitle>
+
+<h1>Civil liability policy</h1>
+
+<label class="quick">Quick entry
+    <input @bind="input" @bind:event="oninput" @bind:after="Parse" placeholder="AK37106207005 NRGGG123 TPVCA SUM10000E R1" spellcheck="false" autofocus />
+</label>
+
+<div class="preview">
+    @foreach (var (text, token) in Segments())
+    {
+        <span class="@(token is null ? "" : $"{token.Kind} {token.State}".ToLowerInvariant())" title="@token?.Field?.DisplayName">@text</span>
+    }
+    <span class="state @result.State.ToString().ToLowerInvariant()">@result.State</span>
+</div>
+
+<p class="hints">Can still type:
+    @foreach (var field in result.AvailableFields)
+    {
+        <code title="@field.ValueType.Name">@field.Key</code> @field.Name
+    }
+</p>
+
+<ul class="diagnostics">
+    @foreach (var d in result.Diagnostics)
+    {
+        <li class="@d.State.ToString().ToLowerInvariant()">@d.Span @d.Code: @d.Message</li>
+    }
+</ul>
+
+<div class="policy">
+    <label class="@Mark(Policy.PersonalCode)">Personal code
+        <input @bind="form.PersonalCode" @bind:after="() => Edited(Policy.PersonalCode)" />
+    </label>
+    <label class="@Mark(Policy.Plate)">Car plate
+        <input @bind="form.Plate" @bind:after="() => Edited(Policy.Plate)" />
+    </label>
+    <label class="@Mark(Policy.Type)">Policy type
+        <select @bind="form.PolicyType" @bind:after="() => Edited(Policy.Type)">
+            <option value=""></option>
+            @foreach (var type in Enum.GetValues<PolicyType>())
+            {
+                <option value="@type">@type</option>
+            }
+        </select>
+    </label>
+    <label class="@Mark(Policy.Sum)">Sum
+        <span class="money">
+            <input type="number" step="0.01" @bind="form.Amount" @bind:after="() => Edited(Policy.Sum)" />
+            <input @bind="form.Currency" @bind:after="() => Edited(Policy.Sum)" size="3" />
+        </span>
+    </label>
+    <label class="@Mark(Policy.RiskLevel)">Risk
+        <select @bind="form.Risk" @bind:after="() => Edited(Policy.RiskLevel)">
+            <option value=""></option>
+            @foreach (var risk in Enum.GetValues<Risk>())
+            {
+                <option value="@risk">@risk</option>
+            }
+        </select>
+    </label>
+</div>
+
+@code {
+    private string input = "";
+    private ParseResult result = Policy.Set.Parse("");
+    private readonly PolicyForm form = new();
+
+    // Fields whose current form value came from the quick-entry string.
+    private HashSet<Field> fromString = [];
+
+    private void Parse()
+    {
+        result = Policy.Set.Parse(input);
+
+        // A value typed in the string goes away when its text is deleted; manual edits stay.
+        foreach (var field in fromString.Where(f => !result.Has(f))) form.Clear(field);
+
+        result.BindTo(form);
+        // Money splits into two form properties, so it goes through a typed handle instead of BindTo.
+        result.Apply(Policy.Sum, money => (form.Amount, form.Currency) = (money.Amount, money.Currency));
+        fromString = result.Commands.Select(c => c.Field).ToHashSet();
+    }
+
+    private void Edited(Field field) => fromString.Remove(field);
+
+    private string Mark(Field field) => fromString.Contains(field) ? "filled" : "";
+
+    // Splits the input into plain text and token spans for highlighting.
+    private IEnumerable<(string Text, Token? Token)> Segments()
+    {
+        var at = 0;
+        foreach (var token in result.Tokens.OrderBy(t => t.Span.Start))
+        {
+            if (token.Span.Start < at) continue;
+            if (token.Span.Start > at) yield return (result.Input[at..token.Span.Start], null);
+            yield return (token.Text, token);
+            at = token.Span.End;
+        }
+        if (at < result.Input.Length) yield return (result.Input[at..], null);
+    }
+}

@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Comandus/Comandus.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Comandus.Tests/Comandus.Tests.csproj" />
+  </Folder>
+  <Folder Name="/examples/">
+    <Project Path="examples/Binding/Binding.csproj" />
+    <Project Path="examples/BlazorLiveForm/BlazorLiveForm.csproj" />
+    <Project Path="examples/CivilLiabilityPolicy/CivilLiabilityPolicy.csproj" />
+    <Project Path="examples/CustomValueType/CustomValueType.csproj" />
+    <Project Path="examples/ExportSinks/ExportSinks.csproj" />
+    <Project Path="examples/Invoice/Invoice.csproj" />
+    <Project Path="examples/ManyFields/ManyFields.csproj" />
+    <Project Path="examples/MultipleSchemas/MultipleSchemas.csproj" />
+    <Project Path="examples/PolicyWithAmount/PolicyWithAmount.csproj" />
+    <Project Path="examples/Repl/Repl.csproj" />
+  </Folder>
+</Solution>

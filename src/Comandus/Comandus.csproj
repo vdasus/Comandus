@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <PackageId>Comandus</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Turn a short typed string into a typed set of commands: fast data entry with declarative schemas, tolerant parsing, live diagnostics and easy binding.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Authors>vdasus</Authors>
+    <Copyright>Copyright (c) 2026 vdasus</Copyright>
+    <PackageTags>parser;dsl;data-entry;command-parser;input;forms;productivity</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <RepositoryUrl>https://github.com/vdasus/Comandus</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/vdasus/Comandus</PackageProjectUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Comandus.Tests" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

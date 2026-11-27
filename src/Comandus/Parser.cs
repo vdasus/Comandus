@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Comandus;
+
+internal sealed class Parser
+{
+    private readonly SchemaSet _set;
+    private readonly string _input;
+    private readonly List<Command> _commands = new();
+    private readonly List<Token> _tokens = new();
+    private readonly List<Diagnostic> _diagnostics = new();
+    private readonly Dictionary<Field, int> _counts = new();
+    private readonly HashSet<Field> _pending = new();
+    private Schema? _schema;
+
+    public Parser(SchemaSet set, string input)
+    {
+        _set = set;
+        _input = input;
+    }
+
+    private int Length => _input.Length;
+    private char Separator => _set.Separator;
+
+    public ParseResult Run(Schema? schema)
+    {
+        var i = SkipTrivia(0);
+        _schema = schema ?? SelectSchema(i);
+        if (_schema != null)
+        {
+            while ((i = SkipTrivia(i)) < Length) i = ParseAt(i);
+            foreach (var field in _schema.Fields)
+            {
+                if (field.IsRequired && Count(field) == 0 && !field.HasDefault && !_pending.Contains(field))
+                    Report(DiagnosticCode.Missing, ParseState.Incomplete, new TextSpan(Length, 0), field, $"Required field '{field.DisplayName}' is missing.");
+            }
+        }
+
+        var available = _schema == null
+            ? _set.Schemas.Where(s => s.Selector != null).Select(s => s.Selector!).ToArray()
+            : _schema.Fields.Where(f => f.IsMany || Count(f) == 0).ToArray();
+        return new ParseResult(_input, _schema, _commands, _tokens, _diagnostics, available);
+    }
+
+    private Schema? SelectSchema(int i)
+    {
+        if (_set.Schemas.Count == 1) return _set.Schemas[0];
+
+        var best = _set.Schemas.Where(s => s.Selector != null)
+            .Where(s => i + s.Selector!.Key!.Length <= Length && string.Compare(_input, i, s.Selector.Key, 0, s.Selector.Key.Length, StringComparison.OrdinalIgnoreCase) == 0)
+            .OrderByDescending(s => s.Selector!.Key!.Length)
+            .FirstOrDefault();
+        if (best != null) return best;
+
+        var keys = string.Join(", ", _set.Schemas.Where(s => s.Selector != null).Select(s => s.Selector!.Key));
+        var rest = _input.Substring(i).TrimEnd();
+        if (rest.Length == 0)
+        {
+            Report(DiagnosticCode.UnknownSchema, ParseState.Incomplete, new TextSpan(i, 0), null, $"Type a schema key: {keys}.");
+        }
+        else if (IsWord(rest) && _set.Schemas.Any(s => s.Selector != null && s.Selector.Key!.Length > rest.Length && s.Selector.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase)))
+        {
+            AddToken(TokenKind.Key, new TextSpan(i, rest.Length), ParseState.Incomplete, null);
+            Report(DiagnosticCode.UnknownSchema, ParseState.Incomplete, new TextSpan(i, rest.Length), null, $"Schema key not complete: '{rest}'.");
+        }
+        else
+        {
+            AddToken(TokenKind.Unrecognized, TextSpan.FromBounds(i, Length), ParseState.Invalid, null);
+            Report(DiagnosticCode.UnknownSchema, ParseState.Invalid, TextSpan.FromBounds(i, Length), null, $"Input does not start with a schema key ({keys}).");
+        }
+        return null;
+    }
+
+    private int ParseAt(int i)
+    {
+        var schema = _schema!;
+        var key = schema.MatchKey(_input, i);
+        if (key != null)
+        {
+            var keyEnd = i + key.Key!.Length;
+            var valueStart = SkipWhitespace(keyEnd);
+            if (valueStart >= Length)
+            {
+                AddToken(TokenKind.Key, TextSpan.FromBounds(i, keyEnd), ParseState.Complete, key);
+                _pending.Add(key);
+                Report(DiagnosticCode.MissingValue, ParseState.Incomplete, TextSpan.FromBounds(i, keyEnd), key, $"Field '{key.DisplayName}' needs a value.");
+                return Length;
+            }
+
+            var match = key.Match(Context(key, valueStart));
+            if (match.State == ParseState.Invalid)
+            {
+                // A key-looking start may be a pattern value, e.g. plate "RRR123" with key "R".
+                var end = TryPatterns(i, fallback: true);
+                if (end >= 0) return end;
+            }
+            AddToken(TokenKind.Key, TextSpan.FromBounds(i, keyEnd), ParseState.Complete, key);
+            return Record(key, i, valueStart, match);
+        }
+
+        var patternEnd = TryPatterns(i, fallback: false);
+        if (patternEnd >= 0) return patternEnd;
+
+        var rest = _input.Substring(i).TrimEnd();
+        if (IsWord(rest) && schema.IsKeyPrefix(rest))
+        {
+            AddToken(TokenKind.Key, new TextSpan(i, rest.Length), ParseState.Incomplete, null);
+            Report(DiagnosticCode.IncompleteKey, ParseState.Incomplete, new TextSpan(i, rest.Length), null, $"Key not complete: '{rest}'.");
+            return Length;
+        }
+
+        var stop = Recover(i + 1);
+        var junk = TextSpan.FromBounds(i, TrimEnd(i, stop));
+        AddToken(TokenKind.Unrecognized, junk, ParseState.Invalid, null);
+        Report(DiagnosticCode.Unrecognized, ParseState.Invalid, junk, null, $"Unrecognized input '{Slice(junk.Start, junk.End)}'.");
+        return stop;
+    }
+
+    // fallback: the input also starts with a key whose value is invalid; only a complete or unfinished pattern value wins over it.
+    private int TryPatterns(int i, bool fallback)
+    {
+        var matches = _schema!.PatternFields
+            .Where(f => f.IsMany || Count(f) == 0)
+            .Select(f => (Field: f, Match: f.Match(Context(f, i))))
+            .ToList();
+
+        var complete = matches.Where(m => m.Match.State == ParseState.Complete).ToList();
+        if (complete.Count == 1) return Record(complete[0].Field, i, i, complete[0].Match);
+        if (complete.Count > 1)
+        {
+            var end = i + complete.Max(m => m.Match.Length);
+            var names = string.Join(", ", complete.Select(m => m.Field.DisplayName));
+            AddToken(TokenKind.Value, TextSpan.FromBounds(i, end), ParseState.Invalid, null);
+            Report(DiagnosticCode.Ambiguous, ParseState.Invalid, TextSpan.FromBounds(i, end), null, $"Input '{Slice(i, end)}' matches several fields: {names}.");
+            return end;
+        }
+        var incomplete = matches.Where(m => m.Match.State == ParseState.Incomplete && SkipWhitespace(i + m.Match.Length) >= Length).ToList();
+        if (incomplete.Count == 1) return Record(incomplete[0].Field, i, i, incomplete[0].Match);
+        if (incomplete.Count > 1)
+        {
+            var names = string.Join(", ", incomplete.Select(m => m.Field.DisplayName));
+            AddToken(TokenKind.Value, TextSpan.FromBounds(i, Length), ParseState.Incomplete, null);
+            Report(DiagnosticCode.IncompleteValue, ParseState.Incomplete, TextSpan.FromBounds(i, Length), null, $"Value not complete; it may be: {names}.");
+            return Length;
+        }
+
+        if (fallback) return -1;
+
+        // A pattern field that read part of the input and rejected it explains the error better than "unrecognized".
+        var invalid = matches.Where(m => m.Match.State == ParseState.Invalid && m.Match.Length > 0).OrderByDescending(m => m.Match.Length).ToList();
+        if (invalid.Count == 1 || (invalid.Count > 1 && invalid[0].Match.Length > invalid[1].Match.Length))
+            return Record(invalid[0].Field, i, i, invalid[0].Match);
+        return -1;
+    }
+
+    private int Record(Field field, int tokenStart, int valueStart, RawMatch match)
+    {
+        var valueEnd = valueStart + match.Length;
+        var state = match.State;
+        if (state == ParseState.Incomplete && SkipWhitespace(valueEnd) < Length) state = ParseState.Invalid;
+
+        switch (state)
+        {
+            case ParseState.Complete:
+                var span = new TextSpan(valueStart, match.Length);
+                if (!field.IsMany && Count(field) > 0)
+                {
+                    AddToken(TokenKind.Value, span, ParseState.Invalid, field);
+                    Report(DiagnosticCode.Duplicate, ParseState.Invalid, TextSpan.FromBounds(tokenStart, valueEnd), field, $"Field '{field.DisplayName}' is given more than once.");
+                }
+                else
+                {
+                    AddToken(TokenKind.Value, span, ParseState.Complete, field);
+                    _commands.Add(new Command(field, match.Value, TextSpan.FromBounds(tokenStart, valueEnd), span, Slice(valueStart, valueEnd)));
+                    _counts[field] = Count(field) + 1;
+                }
+                return valueEnd;
+
+            case ParseState.Incomplete:
+                AddToken(TokenKind.Value, new TextSpan(valueStart, match.Length), ParseState.Incomplete, field);
+                _pending.Add(field);
+                Report(DiagnosticCode.IncompleteValue, ParseState.Incomplete, new TextSpan(valueStart, match.Length), field, $"Value of '{field.DisplayName}' is not complete.");
+                return Math.Max(valueEnd, Length);
+
+            default:
+                _pending.Add(field);
+                var stop = Math.Max(Recover(valueEnd), valueEnd);
+                var bad = TextSpan.FromBounds(valueStart, TrimEnd(valueStart, stop));
+                if (bad.Length > 0) AddToken(TokenKind.Value, bad, ParseState.Invalid, field);
+                if (bad.Length == 0)
+                    Report(DiagnosticCode.MissingValue, ParseState.Invalid, TextSpan.FromBounds(tokenStart, valueStart), field, $"Field '{field.DisplayName}' needs a value.");
+                else
+                    Report(DiagnosticCode.InvalidValue, ParseState.Invalid, bad, field, $"Invalid value '{Slice(bad.Start, bad.End)}' for '{field.DisplayName}'" + (match.Error != null ? $": {match.Error}." : "."), match.Error);
+                return Math.Max(stop, tokenStart + 1);
+        }
+    }
+
+    // Skips forward to the next separator, a key followed by a valid value, or a pattern value, so one typo does not spoil the rest.
+    // A key alone is not enough: one-letter keys also match inside the bad text.
+    private int Recover(int from)
+    {
+        var i = from;
+        while (i < Length && _input[i] != Separator && !IsKeyWithValueAt(i) && !IsPatternAt(i) && !IsKeyBeingTypedAt(i)) i++;
+        return Math.Min(i, Length);
+    }
+
+    private bool IsKeyWithValueAt(int i)
+    {
+        var key = _schema!.MatchKey(_input, i);
+        if (key == null) return false;
+        var valueStart = SkipWhitespace(i + key.Key!.Length);
+        return valueStart >= Length || key.Match(Context(key, valueStart)).State != ParseState.Invalid;
+    }
+
+    // The start of a key at the very end of the input, after whitespace: "NRAB1234 T" while typing "TP".
+    private bool IsKeyBeingTypedAt(int i)
+    {
+        if (i == 0 || !char.IsWhiteSpace(_input[i - 1])) return false;
+        var rest = _input.Substring(i).TrimEnd();
+        return IsWord(rest) && _schema!.IsKeyPrefix(rest);
+    }
+
+    private bool IsPatternAt(int i) =>
+        _schema!.PatternFields.Any(f => (f.IsMany || Count(f) == 0) && f.Match(Context(f, i)).State == ParseState.Complete);
+
+    private int TrimEnd(int start, int end)
+    {
+        while (end > start && char.IsWhiteSpace(_input[end - 1])) end--;
+        return end;
+    }
+
+    private ValueContext Context(Field field, int start) =>
+        new(_input, start, Separator, field.UntilNextKey, p => _schema!.MatchKey(_input, p) != null);
+
+    private int SkipTrivia(int i)
+    {
+        while (i < Length && (char.IsWhiteSpace(_input[i]) || _input[i] == Separator)) i++;
+        return i;
+    }
+
+    private int SkipWhitespace(int i)
+    {
+        while (i < Length && char.IsWhiteSpace(_input[i])) i++;
+        return i;
+    }
+
+    private bool IsWord(string text) => text.Length > 0 && text.All(c => !char.IsWhiteSpace(c) && c != Separator);
+
+    private int Count(Field field) => _counts.TryGetValue(field, out var n) ? n : 0;
+
+    private string Slice(int start, int end) => _input.Substring(start, Math.Max(0, Math.Min(end, Length) - start));
+
+    private void AddToken(TokenKind kind, TextSpan span, ParseState state, Field? field) =>
+        _tokens.Add(new Token(kind, span, state, field, Slice(span.Start, span.End)));
+
+    private void Report(DiagnosticCode code, ParseState state, TextSpan span, Field? field, string message, string? detail = null)
+    {
+        var diagnostic = new Diagnostic(code, state, span, field, Slice(span.Start, span.End), message, detail);
+        if (_set.Messages?.Invoke(diagnostic) is { } custom) diagnostic.Message = custom;
+        _diagnostics.Add(diagnostic);
+    }
+}
