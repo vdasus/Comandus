@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Comandus;
 
 const string PROMPT = "> ";
@@ -9,7 +8,7 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 var builder = SchemaSet.Create().WithMessages(Lithuanian);
 var s = builder.Schema("policy");
 s.Key("AK").Digits(11).Named("AsmensKodas").Required();
-s.Key("NR").Regex("[A-Z]{3}[0-9]{3}", RegexOptions.IgnoreCase, IsPlatePrefix).Named("Numeris");
+Lithuania.Plate(s.Key("NR")).Named("Numeris");
 s.Key("TP").Lookup(("VCA", "VCA"), ("KAS", "KASKO")).Named("Tipas");
 s.Key("SUM").Money(suffixes: new Dictionary<string, string> { ["E"] = "EUR", ["U"] = "USD" }).Named("Suma");
 s.Key("REP").Text().Named("Ataskaita").Many();
@@ -27,9 +26,20 @@ string[] demo =
     "NRGGG123 NRAAA111",                       // duplicate and missing required field
 ];
 
-if (args.Contains("--demo") || Console.IsInputRedirected)
+if (args.Contains("--demo"))
 {
     foreach (var line in demo)
+    {
+        Console.WriteLine(PROMPT + line);
+        Show(schemas.Parse(line));
+    }
+    return;
+}
+
+// Piped input: parse every line, no prompt text.
+if (Console.IsInputRedirected)
+{
+    while (Console.ReadLine() is { } line)
     {
         Console.WriteLine(PROMPT + line);
         Show(schemas.Parse(line));
@@ -59,9 +69,6 @@ static void Show(ParseResult result)
     Console.WriteLine("  galima: " + string.Join(", ", result.AvailableFields.Select(f => f.Key ?? f.Name)));
     Console.WriteLine();
 }
-
-// Lets a half-typed plate be "still typing" instead of "wrong".
-static bool IsPlatePrefix(string rest) => Regex.IsMatch(rest, "^[A-Z]{1,3}$|^[A-Z]{3}[0-9]{1,2}$", RegexOptions.IgnoreCase);
 
 static string? Lithuanian(Diagnostic d) => d.Code switch
 {

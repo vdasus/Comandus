@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Comandus/Comandus.csproj" />
+    <Compile Include="../Shared/Dates.cs" Link="Dates.cs" />
   </ItemGroup>
 
 </Project>

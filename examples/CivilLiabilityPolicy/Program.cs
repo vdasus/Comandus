@@ -4,7 +4,7 @@ using Comandus;
 var builder = SchemaSet.Create();
 var schema = builder.Schema("ca-policy");
 var personalCode = schema.Key("AK").Custom(Lithuania.PersonalCode).Named("PersonalCode").Required();
-var plate = schema.Key("NR").Regex(Lithuania.PLATE_PATTERN, isPrefix: Lithuania.IsPlatePrefix).Named("Plate").Required();
+var plate = Lithuania.Plate(schema.Key("NR")).Named("Plate").Required();
 var schemas = builder.Build();
 
 string[] inputs = args.Length > 0

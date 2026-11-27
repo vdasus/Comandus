@@ -13,7 +13,7 @@ var amount = s.Key("SUM").Money("EUR", currencies).Named("Amount").Required();
 // Keyless fields: recognized by their shape, so the operator types no key at all.
 var personalCode = s.Pattern("PersonalCode").Custom(Lithuania.PersonalCode).Required();
 var risks = s.Pattern("Risk").Regex("R[0-9]+").Many();
-var plate = s.Pattern("Plate").Regex(Lithuania.PLATE_PATTERN, isPrefix: Lithuania.IsPlatePrefix).Required();
+var plate = Lithuania.Plate(s.Pattern("Plate")).Required();
 var schemas = builder.Build();
 
 string[] inputs = args.Length > 0

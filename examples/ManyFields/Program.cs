@@ -5,8 +5,8 @@ var builder = SchemaSet.Create();
 var s = builder.Schema("invoice");
 var number = s.Key("INV").Integer().Named("Number").Required();
 var currency = s.Key("CUR").Lookup(("EUR", "EUR"), ("USD", "USD")).Named("Currency").Required().Default("EUR");
-var lines = s.Key("L").Regex(@"(\d+)x(\d+(?:[.,]\d+)?)", m => new InvoiceLine(
-    int.Parse(m.Groups[1].Value),
+var lines = s.Key("L").Regex("([0-9]+)x([0-9]+(?:[.,][0-9]+)?)", m => new InvoiceLine(
+    int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
     decimal.Parse(m.Groups[2].Value.Replace(',', '.'), CultureInfo.InvariantCulture))).Named("Line").Many();
 var emails = s.Key("REP").Text().Named("Email").Many();
 var schemas = builder.Build();
@@ -27,8 +27,8 @@ foreach (var input in inputs)
     Console.WriteLine($"  {result.State}: invoice {result.Get(number)}, currency {result.Get(currency)}{(result.Has(currency) ? "" : " (default)")}");
 
     var all = result.GetAll(lines);
-    foreach (var line in all) Console.WriteLine($"  line: {line.Quantity} x {line.Price:0.00} = {line.Total:0.00}");
-    Console.WriteLine($"  total: {all.Sum(l => l.Total):0.00} {result.Get(currency)}, {all.Count} line(s)");
+    foreach (var line in all) Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  line: {line.Quantity} x {line.Price:0.00} = {line.Total:0.00}"));
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  total: {all.Sum(l => l.Total):0.00} {result.Get(currency)}, {all.Count} line(s)"));
     result.Apply(emails, e => Console.WriteLine($"  send to: {e}"));
 
     foreach (var d in result.Diagnostics) Console.WriteLine($"  {d}");

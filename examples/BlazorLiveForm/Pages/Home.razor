@@ -6,7 +6,7 @@
 <h1>Civil liability policy</h1>
 
 <label class="quick">Quick entry
-    <input @bind="input" @bind:event="oninput" @bind:after="Parse" placeholder="AK37106207005 NRGGG123 TPVCA SUM10000E R1" spellcheck="false" autofocus />
+    <input @bind="input" @bind:event="oninput" @bind:after="Parse" placeholder="AK37106207008 NRGGG123 TPVCA SUM10000E R1" spellcheck="false" autofocus />
 </label>
 
 <div class="preview">
@@ -72,20 +72,33 @@
     // Fields whose current form value came from the quick-entry string.
     private HashSet<Field> fromString = [];
 
+    // Fields the operator edited by hand; the string does not overwrite them.
+    private readonly HashSet<Field> manual = [];
+
     private void Parse()
     {
         result = Policy.Set.Parse(input);
 
+        // A manual edit holds while its field has a value in the string; once that text is deleted, retyping it fills the field again.
+        manual.RemoveWhere(f => !result.Has(f));
+
         // A value typed in the string goes away when its text is deleted; manual edits stay.
         foreach (var field in fromString.Where(f => !result.Has(f))) form.Clear(field);
 
-        result.BindTo(form);
+        // Bind into a scratch form, then copy only the fields not edited by hand.
+        var parsed = new PolicyForm();
+        result.BindTo(parsed);
         // Money splits into two form properties, so it goes through a typed handle instead of BindTo.
-        result.Apply(Policy.Sum, money => (form.Amount, form.Currency) = (money.Amount, money.Currency));
-        fromString = result.Commands.Select(c => c.Field).ToHashSet();
+        result.Apply(Policy.Sum, money => (parsed.Amount, parsed.Currency) = (money.Amount, money.Currency));
+        fromString = result.Commands.Select(c => c.Field).Where(f => !manual.Contains(f)).ToHashSet();
+        foreach (var field in fromString) form.CopyFrom(parsed, field);
     }
 
-    private void Edited(Field field) => fromString.Remove(field);
+    private void Edited(Field field)
+    {
+        fromString.Remove(field);
+        manual.Add(field);
+    }
 
     private string Mark(Field field) => fromString.Contains(field) ? "filled" : "";
 

@@ -5,7 +5,7 @@ var schemas = SchemaSet.Create()
     .Schema("policy", s =>
     {
         s.Key("AK").Custom(Lithuania.PersonalCode).Named("PersonalCode").Required();
-        s.Key("NR").Regex(Lithuania.PLATE_PATTERN).Named("Plate").Required();
+        Lithuania.Plate(s.Key("NR")).Named("Plate").Required();
     })
     .Schema("invoice", s =>
     {

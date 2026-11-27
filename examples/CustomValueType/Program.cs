@@ -3,9 +3,9 @@ using Comandus;
 
 var builder = SchemaSet.Create();
 var s = builder.Schema("export");
-var due = s.Key("D").Custom(ReadDate).Named("Due");
+var due = s.Key("D").Custom(Dates.DateOrDays(DateOnly.FromDateTime(DateTime.Today))).Named("Due"); // D20261231 or D+30
 var sinks = s.Key("SN").Custom(ReadSink).Named("Sink").Many();
-var at = s.Key("T").Regex(@"([01][0-9]|2[0-3]):?([0-5][0-9])", m => new TimeOnly(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value))).Named("At");
+var at = s.Key("T").Regex(@"([01][0-9]|2[0-3]):?([0-5][0-9])", m => new TimeOnly(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture))).Named("At");
 var schemas = builder.Build();
 
 string[] inputs = args.Length > 0
@@ -25,32 +25,11 @@ foreach (var input in inputs)
     var result = schemas.Parse(input);
     Console.WriteLine($"> {input}");
     Console.WriteLine($"  {result.State}");
-    if (result.TryGet(due, out var d)) Console.WriteLine($"  due:  {d:yyyy-MM-dd}");
+    if (result.TryGet(due, out var d)) Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  due:  {d:yyyy-MM-dd}"));
     foreach (var sink in result.GetAll(sinks)) Console.WriteLine($"  sink: {sink}");
-    if (result.TryGet(at, out var t)) Console.WriteLine($"  at:   {t:HH:mm}");
+    if (result.TryGet(at, out var t)) Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  at:   {t:HH:mm}"));
     foreach (var diagnostic in result.Diagnostics) Console.WriteLine($"  {diagnostic}");
     Console.WriteLine();
-}
-
-// D20261231 (absolute) or D+30 (days from today).
-static ValueMatch<DateOnly> ReadDate(ValueContext ctx)
-{
-    var rest = ctx.Rest;
-    if (rest.StartsWith('+'))
-    {
-        var days = rest.Skip(1).TakeWhile(char.IsAsciiDigit).Count();
-        if (days == 0) return rest.Length == 1 ? ValueMatch<DateOnly>.Incomplete(1) : ValueMatch<DateOnly>.Invalid(1, "expected days after '+'");
-        if (days > 4) return ValueMatch<DateOnly>.Invalid(1 + days, "too many days");
-        return ValueMatch<DateOnly>.Complete(1 + days, DateOnly.FromDateTime(DateTime.Today).AddDays(int.Parse(rest.AsSpan(1, days))));
-    }
-
-    var n = rest.TakeWhile(char.IsAsciiDigit).Take(8).Count();
-    if (n < 8)
-        // Running out of input mid-date means "still typing", anything else is a wrong date.
-        return n == rest.Length ? ValueMatch<DateOnly>.Incomplete(n) : ValueMatch<DateOnly>.Invalid(n, "expected YYYYMMDD or +days");
-    return DateOnly.TryParseExact(rest.AsSpan(0, 8), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-        ? ValueMatch<DateOnly>.Complete(8, date)
-        : ValueMatch<DateOnly>.Invalid(8, "no such date");
 }
 
 // Kind code then a path up to the separator: SNEXc:\temp, SNCSV/srv/out.

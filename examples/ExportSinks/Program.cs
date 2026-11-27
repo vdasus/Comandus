@@ -4,6 +4,7 @@ var builder = SchemaSet.Create();
 var s = builder.Schema("export");
 var http = s.Key("HTTP").Text().Named("HttpUrl");
 // The body is followed directly by the next command (BD=id1SNEXC...), so it ends at the next key, not only at '#'.
+// Fragile: a body that contains a key text (e.g. "REP") is cut there; see Field.EndsAtNextKey.
 var body = s.Key("BD=").Text().EndsAtNextKey().Named("Body");
 var excel = s.Key("SNEXC").Text().Named("ExcelFolder").Many();
 var reportTo = s.Key("REP").Text().Named("ReportTo").Many();

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Comandus;
 
 namespace BlazorLiveForm;
@@ -10,11 +9,6 @@ public enum Risk { Low, Medium, High }
 /// <summary>The quick-entry schema. Built once: a schema set is immutable and thread-safe.</summary>
 public static class Policy
 {
-    private const string PLATE = "[A-Z]{3}[0-9]{3}";
-
-    // Lets a half-typed plate show as "still typing" instead of "invalid".
-    private static readonly Regex PlatePrefix = new("^(?:[A-Z]{0,2}|[A-Z]{3}[0-9]{0,2})$", RegexOptions.IgnoreCase);
-
     public static readonly Field<string> PersonalCode;
     public static readonly Field<string> Plate;
     public static readonly Field<PolicyType> Type;
@@ -27,7 +21,7 @@ public static class Policy
         var set = SchemaSet.Create();
         var s = set.Schema("policy");
         PersonalCode = s.Key("AK").Digits(11).Named("PersonalCode").Required();
-        Plate = s.Key("NR").Regex(PLATE, m => m.Value.ToUpperInvariant(), RegexOptions.IgnoreCase, rest => PlatePrefix.IsMatch(rest.TrimEnd())).Named("Plate");
+        Plate = Lithuania.Plate(s.Key("NR")).Named("Plate");
         Type = s.Key("TP").Lookup(("VCA", PolicyType.CivilLiability), ("KASKO", PolicyType.Casco), ("KEL", PolicyType.Travel)).Named("PolicyType").Required();
         Sum = s.Key("SUM").Money("EUR", new Dictionary<string, string> { ["E"] = "EUR", ["U"] = "USD" }).Named("Sum");
         RiskLevel = s.Key("R").Lookup(("1", Risk.Low), ("2", Risk.Medium), ("3", Risk.High)).Named("Risk");
@@ -46,12 +40,15 @@ public sealed class PolicyForm
     public Risk? Risk { get; set; }
 
     /// <summary>Empties the properties filled by the field.</summary>
-    public void Clear(Field field)
+    public void Clear(Field field) => CopyFrom(new PolicyForm(), field);
+
+    /// <summary>Copies the properties filled by the field from <paramref name="other"/>.</summary>
+    public void CopyFrom(PolicyForm other, Field field)
     {
-        if (field == Policy.PersonalCode) PersonalCode = null;
-        else if (field == Policy.Plate) Plate = null;
-        else if (field == Policy.Type) PolicyType = null;
-        else if (field == Policy.Sum) (Amount, Currency) = (null, null);
-        else if (field == Policy.RiskLevel) Risk = null;
+        if (field == Policy.PersonalCode) PersonalCode = other.PersonalCode;
+        else if (field == Policy.Plate) Plate = other.Plate;
+        else if (field == Policy.Type) PolicyType = other.PolicyType;
+        else if (field == Policy.Sum) (Amount, Currency) = (other.Amount, other.Currency);
+        else if (field == Policy.RiskLevel) Risk = other.Risk;
     }
 }

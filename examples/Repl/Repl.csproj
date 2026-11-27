@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Comandus/Comandus.csproj" />
+    <Compile Include="../Shared/Lithuania.cs" Link="Lithuania.cs" />
   </ItemGroup>
 
 </Project>
