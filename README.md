@@ -7,6 +7,11 @@ document many times a day (an insurance policy, an invoice, an export job) types
 instead of filling a form field by field. Comandus parses the string against rules you define and returns
 a typed list of commands; your application uses them to fill the form or run the job.
 
+![Comandus filling a policy form from one typed string: valid input, an invalid value, the finished policy](https://raw.githubusercontent.com/vdasus/Comandus/main/docs/demo.gif)
+
+*The [BlazorLiveForm](examples/BlazorLiveForm) example: valid input fills the form, an invalid value is
+flagged, the corrected string completes the policy.*
+
 > [!WARNING]
 > **Under development. Not ready for production use until the `1.0.0` release.**
 > The API may change in any `0.x` release without notice.
