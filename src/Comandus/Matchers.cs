@@ -72,6 +72,9 @@ internal static class Matchers
             var n = ReadNumber(s, ctx.Start, out var digits, out var hasFraction);
             if (n < 0) return ValueMatch<Money>.Incomplete(ctx.Remaining);
             if (n == 0) return ValueMatch<Money>.Invalid(0, "expected an amount");
+            // Also rejects "1,000" read as a thousands group: ',' is a decimal separator here.
+            if (hasFraction && digits.Length - digits.IndexOf('.') - 1 > minorDigits)
+                return ValueMatch<Money>.Invalid(n, minorDigits == 0 ? "amount has no fraction part" : $"amount has more than {minorDigits} fraction digits");
             if (!decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
                 return ValueMatch<Money>.Invalid(n, "amount is too large");
             if (!hasFraction) amount /= divisor;
@@ -82,8 +85,8 @@ internal static class Matchers
                 if (at + suffix.Key.Length <= s.Length && string.Compare(s, at, suffix.Key, 0, suffix.Key.Length, StringComparison.OrdinalIgnoreCase) == 0)
                     return ValueMatch<Money>.Complete(n + suffix.Key.Length, new Money(amount, suffix.Value));
             }
-            var rest = s.Substring(at);
-            if (rest.Length > 0 && ordered.Any(x => x.Key.Length > rest.Length && x.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase)))
+            var restLength = s.Length - at;
+            if (restLength > 0 && ordered.Any(x => x.Key.Length > restLength && string.Compare(s, at, x.Key, 0, restLength, StringComparison.OrdinalIgnoreCase) == 0))
                 return ValueMatch<Money>.Incomplete(ctx.Remaining);
             return ValueMatch<Money>.Complete(n, new Money(amount, defaultCurrency));
         };
@@ -103,8 +106,10 @@ internal static class Matchers
         {
             var m = regex.Match(ctx.Input, ctx.Start);
             if (m.Success && m.Length > 0) return ValueMatch<T>.Complete(m.Length, convert(m));
+            if (isPrefix == null) return ValueMatch<T>.Invalid(0, "does not match the expected format");
+            // shortcut: isPrefix gets the whole rest, so a long junk input costs O(n) per position; bound it if that shows up.
             var rest = ctx.Rest.TrimEnd();
-            if (isPrefix != null && rest.Length > 0 && isPrefix(rest)) return ValueMatch<T>.Incomplete(rest.Length);
+            if (rest.Length > 0 && isPrefix(rest)) return ValueMatch<T>.Incomplete(rest.Length);
             return ValueMatch<T>.Invalid(0, "does not match the expected format");
         };
     }
@@ -115,15 +120,16 @@ internal static class Matchers
         return ctx =>
         {
             var s = ctx.Input;
-            var rest = ctx.Rest.TrimEnd();
+            // Only a rest shorter than the longest code can still grow into one.
+            var rest = ctx.ShortRest(ordered[0].Key.Length);
             // "VC" at the end with codes V and VCA: the operator is still typing VCA.
-            var growing = rest.Length > 0 && ordered.Any(c => c.Key.Length > rest.Length && c.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase));
+            var growing = rest is { Length: > 0 } && ordered.Any(c => c.Key.Length > rest.Length && c.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase));
             foreach (var code in ordered)
             {
                 if (ctx.Start + code.Key.Length <= s.Length && string.Compare(s, ctx.Start, code.Key, 0, code.Key.Length, StringComparison.OrdinalIgnoreCase) == 0)
-                    return growing && code.Key.Length < rest.Length ? ValueMatch<T>.Incomplete(rest.Length) : ValueMatch<T>.Complete(code.Key.Length, code.Value);
+                    return growing && code.Key.Length < rest!.Length ? ValueMatch<T>.Incomplete(rest.Length) : ValueMatch<T>.Complete(code.Key.Length, code.Value);
             }
-            if (growing) return ValueMatch<T>.Incomplete(rest.Length);
+            if (growing) return ValueMatch<T>.Incomplete(rest!.Length);
             return ValueMatch<T>.Invalid(0, "unknown code; expected one of " + string.Join(", ", codes.Keys));
         };
     }

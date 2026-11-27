@@ -177,6 +177,9 @@ public class BindingTests
             .Schema("b", s => s.Key("B").Text())
             .Build();
 
-        set.Parse("XYZ").Bind<PolicyForm>().PersonalCode.Should().BeNull();
+        var form = new PolicyForm { PersonalCode = "keep", CarPlate = "keep", Sum = new Money(1m, "EUR"), Count = 7, Risk = Risk.Kasko, Note = "keep" };
+
+        set.Parse("XYZ").BindTo(form).Should().BeEquivalentTo(
+            new PolicyForm { PersonalCode = "keep", CarPlate = "keep", Sum = new Money(1m, "EUR"), Count = 7, Risk = Risk.Kasko, Note = "keep" });
     }
 }

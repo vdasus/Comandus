@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Comandus;
@@ -128,7 +129,7 @@ public sealed class Command
     /// <summary>The value as typed.</summary>
     public string Text { get; }
 
-    public override string ToString() => $"{Name} = {Value}";
+    public override string ToString() => $"{Name} = {Convert.ToString(Value, CultureInfo.InvariantCulture)}";
 }
 
 /// <summary>Outcome of parsing: commands, tokens and diagnostics. Partial results are kept.</summary>
@@ -220,9 +221,11 @@ public sealed class ParseResult
 
     /// <summary>
     /// Fills properties of <paramref name="target"/>: a property marked <c>[Comandus("AK")]</c> by field name or key,
-    /// otherwise a property named like the field. Absent fields leave properties unchanged.
+    /// otherwise a property named like the field. An absent field binds its default when it has one
+    /// (<see cref="Field{T}.Default"/>); otherwise its property stays unchanged. A field typed more than once binds
+    /// all values to an array or list property, and the first value to a single-value property.
     /// </summary>
-    /// <exception cref="InvalidOperationException">A value cannot be converted to the property type.</exception>
+    /// <exception cref="InvalidOperationException">A value cannot be converted to the property type without loss (e.g. 2.5 to an int).</exception>
     public T BindTo<T>(T target)
     {
         if (target == null) throw new ArgumentNullException(nameof(target));

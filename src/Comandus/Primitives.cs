@@ -42,16 +42,10 @@ public readonly struct TextSpan : IEquatable<TextSpan>
 }
 
 /// <summary>An amount of money in a currency.</summary>
-public readonly struct Money : IEquatable<Money>
+public readonly struct Money(decimal amount, string currency) : IEquatable<Money>
 {
-    public Money(decimal amount, string currency)
-    {
-        Amount = amount;
-        Currency = currency ?? throw new ArgumentNullException(nameof(currency));
-    }
-
-    public decimal Amount { get; }
-    public string Currency { get; }
+    public decimal Amount { get; } = amount;
+    public string Currency { get; } = currency ?? throw new ArgumentNullException(nameof(currency));
 
     public bool Equals(Money other) => Amount == other.Amount && string.Equals(Currency, other.Currency, StringComparison.Ordinal);
     public override bool Equals(object? obj) => obj is Money other && Equals(other);
@@ -63,10 +57,8 @@ public readonly struct Money : IEquatable<Money>
 
 /// <summary>Maps a bindable property to a field by the field's name or key.</summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class ComandusAttribute : Attribute
+public sealed class ComandusAttribute(string field) : Attribute
 {
-    public ComandusAttribute(string field) => Field = field ?? throw new ArgumentNullException(nameof(field));
-
     /// <summary>Field name or key, case-insensitive.</summary>
-    public string Field { get; }
+    public string Field { get; } = field ?? throw new ArgumentNullException(nameof(field));
 }

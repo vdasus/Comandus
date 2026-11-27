@@ -53,8 +53,10 @@ public sealed class Schema
         _keyedByLength = keyed.OrderByDescending(f => f.Key!.Length).ToArray();
         _patterns = _fields.Where(f => f.Key == null).ToArray();
         Selector = keyed.FirstOrDefault();
-        IsBuilt = true;
     }
+
+    // Separate from Build: a failed check in another schema of the set must leave every schema editable.
+    internal void Freeze() => IsBuilt = true;
 
     /// <summary>The keyed field whose key starts at <paramref name="position"/>, longest match; null when none.</summary>
     public Field? MatchKey(string input, int position)
@@ -67,6 +69,9 @@ public sealed class Schema
         }
         return null;
     }
+
+    // Length of the longest key; 0 without keys.
+    internal int MaxKeyLength => _keyedByLength.Length == 0 ? 0 : _keyedByLength[0].Key!.Length;
 
     internal bool IsKeyPrefix(string text) =>
         _keyedByLength.Any(f => f.Key!.Length > text.Length && f.Key.StartsWith(text, StringComparison.OrdinalIgnoreCase));
@@ -142,7 +147,10 @@ public sealed class SchemaSetBuilder
         return this;
     }
 
-    /// <summary>Replaces diagnostic messages, e.g. to translate them. Return null to keep the default English message.</summary>
+    /// <summary>
+    /// Replaces diagnostic messages, e.g. to translate them. Return null to keep the default English message.
+    /// An exception from <paramref name="resolver"/> is ignored and the default message is kept.
+    /// </summary>
     public SchemaSetBuilder WithMessages(Func<Diagnostic, string?> resolver)
     {
         EnsureNotBuilt();
@@ -181,6 +189,7 @@ public sealed class SchemaSetBuilder
             }
         }
 
+        foreach (var s in schemas) s.Freeze();
         _built = true;
         return new SchemaSet(schemas, _separator, _messages, warnings);
     }

@@ -4,10 +4,8 @@ using System.Linq;
 
 namespace Comandus;
 
-internal sealed class Parser
+internal sealed class Parser(SchemaSet set, string input)
 {
-    private readonly SchemaSet _set;
-    private readonly string _input;
     private readonly List<Command> _commands = new();
     private readonly List<Token> _tokens = new();
     private readonly List<Diagnostic> _diagnostics = new();
@@ -15,14 +13,11 @@ internal sealed class Parser
     private readonly HashSet<Field> _pending = new();
     private Schema? _schema;
 
-    public Parser(SchemaSet set, string input)
-    {
-        _set = set;
-        _input = input;
-    }
+    // Length without trailing whitespace; computed once so per-position checks need no copy of the rest.
+    private readonly int _trimmedLength = TrimmedLength(input);
 
-    private int Length => _input.Length;
-    private char Separator => _set.Separator;
+    private int Length => input.Length;
+    private char Separator => set.Separator;
 
     public ParseResult Run(Schema? schema)
     {
@@ -39,28 +34,28 @@ internal sealed class Parser
         }
 
         var available = _schema == null
-            ? _set.Schemas.Where(s => s.Selector != null).Select(s => s.Selector!).ToArray()
+            ? set.Schemas.Where(s => s.Selector != null).Select(s => s.Selector!).ToArray()
             : _schema.Fields.Where(f => f.IsMany || Count(f) == 0).ToArray();
-        return new ParseResult(_input, _schema, _commands, _tokens, _diagnostics, available);
+        return new ParseResult(input, _schema, _commands, _tokens, _diagnostics, available);
     }
 
     private Schema? SelectSchema(int i)
     {
-        if (_set.Schemas.Count == 1) return _set.Schemas[0];
+        if (set.Schemas.Count == 1) return set.Schemas[0];
 
-        var best = _set.Schemas.Where(s => s.Selector != null)
-            .Where(s => i + s.Selector!.Key!.Length <= Length && string.Compare(_input, i, s.Selector.Key, 0, s.Selector.Key.Length, StringComparison.OrdinalIgnoreCase) == 0)
+        var best = set.Schemas.Where(s => s.Selector != null)
+            .Where(s => i + s.Selector!.Key!.Length <= Length && string.Compare(input, i, s.Selector.Key, 0, s.Selector.Key.Length, StringComparison.OrdinalIgnoreCase) == 0)
             .OrderByDescending(s => s.Selector!.Key!.Length)
             .FirstOrDefault();
         if (best != null) return best;
 
-        var keys = string.Join(", ", _set.Schemas.Where(s => s.Selector != null).Select(s => s.Selector!.Key));
-        var rest = _input.Substring(i).TrimEnd();
+        var keys = string.Join(", ", set.Schemas.Where(s => s.Selector != null).Select(s => s.Selector!.Key));
+        var rest = input.Substring(i).TrimEnd();
         if (rest.Length == 0)
         {
             Report(DiagnosticCode.UnknownSchema, ParseState.Incomplete, new TextSpan(i, 0), null, $"Type a schema key: {keys}.");
         }
-        else if (IsWord(rest) && _set.Schemas.Any(s => s.Selector != null && s.Selector.Key!.Length > rest.Length && s.Selector.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase)))
+        else if (IsWord(rest) && set.Schemas.Any(s => s.Selector != null && s.Selector.Key!.Length > rest.Length && s.Selector.Key.StartsWith(rest, StringComparison.OrdinalIgnoreCase)))
         {
             AddToken(TokenKind.Key, new TextSpan(i, rest.Length), ParseState.Incomplete, null);
             Report(DiagnosticCode.UnknownSchema, ParseState.Incomplete, new TextSpan(i, rest.Length), null, $"Schema key not complete: '{rest}'.");
@@ -76,7 +71,7 @@ internal sealed class Parser
     private int ParseAt(int i)
     {
         var schema = _schema!;
-        var key = schema.MatchKey(_input, i);
+        var key = schema.MatchKey(input, i);
         if (key != null)
         {
             var keyEnd = i + key.Key!.Length;
@@ -103,8 +98,7 @@ internal sealed class Parser
         var patternEnd = TryPatterns(i, fallback: false);
         if (patternEnd >= 0) return patternEnd;
 
-        var rest = _input.Substring(i).TrimEnd();
-        if (IsWord(rest) && schema.IsKeyPrefix(rest))
+        if (KeyPrefixAt(i) is { } rest)
         {
             AddToken(TokenKind.Key, new TextSpan(i, rest.Length), ParseState.Incomplete, null);
             Report(DiagnosticCode.IncompleteKey, ParseState.Incomplete, new TextSpan(i, rest.Length), null, $"Key not complete: '{rest}'.");
@@ -202,13 +196,13 @@ internal sealed class Parser
     private int Recover(int from)
     {
         var i = from;
-        while (i < Length && _input[i] != Separator && !IsKeyWithValueAt(i) && !IsPatternAt(i) && !IsKeyBeingTypedAt(i)) i++;
+        while (i < Length && input[i] != Separator && !IsKeyWithValueAt(i) && !IsPatternAt(i) && !IsKeyBeingTypedAt(i)) i++;
         return Math.Min(i, Length);
     }
 
     private bool IsKeyWithValueAt(int i)
     {
-        var key = _schema!.MatchKey(_input, i);
+        var key = _schema!.MatchKey(input, i);
         if (key == null) return false;
         var valueStart = SkipWhitespace(i + key.Key!.Length);
         return valueStart >= Length || key.Match(Context(key, valueStart)).State != ParseState.Invalid;
@@ -217,9 +211,25 @@ internal sealed class Parser
     // The start of a key at the very end of the input, after whitespace: "NRAB1234 T" while typing "TP".
     private bool IsKeyBeingTypedAt(int i)
     {
-        if (i == 0 || !char.IsWhiteSpace(_input[i - 1])) return false;
-        var rest = _input.Substring(i).TrimEnd();
-        return IsWord(rest) && _schema!.IsKeyPrefix(rest);
+        if (i == 0 || !char.IsWhiteSpace(input[i - 1])) return false;
+        return KeyPrefixAt(i) != null;
+    }
+
+    // The trimmed rest from i when it is the unfinished start of a key, else null.
+    // Bounded by the longest key, so scanning junk stays linear instead of copying the rest at every position.
+    private string? KeyPrefixAt(int i)
+    {
+        var length = _trimmedLength - i;
+        if (length <= 0 || length >= _schema!.MaxKeyLength) return null;
+        var rest = input.Substring(i, length);
+        return IsWord(rest) && _schema.IsKeyPrefix(rest) ? rest : null;
+    }
+
+    internal static int TrimmedLength(string text)
+    {
+        var end = text.Length;
+        while (end > 0 && char.IsWhiteSpace(text[end - 1])) end--;
+        return end;
     }
 
     private bool IsPatternAt(int i) =>
@@ -227,22 +237,22 @@ internal sealed class Parser
 
     private int TrimEnd(int start, int end)
     {
-        while (end > start && char.IsWhiteSpace(_input[end - 1])) end--;
+        while (end > start && char.IsWhiteSpace(input[end - 1])) end--;
         return end;
     }
 
     private ValueContext Context(Field field, int start) =>
-        new(_input, start, Separator, field.UntilNextKey, p => _schema!.MatchKey(_input, p) != null);
+        new(input, start, _trimmedLength, Separator, field.UntilNextKey, p => _schema!.MatchKey(input, p) != null);
 
     private int SkipTrivia(int i)
     {
-        while (i < Length && (char.IsWhiteSpace(_input[i]) || _input[i] == Separator)) i++;
+        while (i < Length && (char.IsWhiteSpace(input[i]) || input[i] == Separator)) i++;
         return i;
     }
 
     private int SkipWhitespace(int i)
     {
-        while (i < Length && char.IsWhiteSpace(_input[i])) i++;
+        while (i < Length && char.IsWhiteSpace(input[i])) i++;
         return i;
     }
 
@@ -250,7 +260,7 @@ internal sealed class Parser
 
     private int Count(Field field) => _counts.TryGetValue(field, out var n) ? n : 0;
 
-    private string Slice(int start, int end) => _input.Substring(start, Math.Max(0, Math.Min(end, Length) - start));
+    private string Slice(int start, int end) => input.Substring(start, Math.Max(0, Math.Min(end, Length) - start));
 
     private void AddToken(TokenKind kind, TextSpan span, ParseState state, Field? field) =>
         _tokens.Add(new Token(kind, span, state, field, Slice(span.Start, span.End)));
@@ -258,7 +268,14 @@ internal sealed class Parser
     private void Report(DiagnosticCode code, ParseState state, TextSpan span, Field? field, string message, string? detail = null)
     {
         var diagnostic = new Diagnostic(code, state, span, field, Slice(span.Start, span.End), message, detail);
-        if (_set.Messages?.Invoke(diagnostic) is { } custom) diagnostic.Message = custom;
+        try
+        {
+            if (set.Messages?.Invoke(diagnostic) is { } custom) diagnostic.Message = custom;
+        }
+        catch (Exception)
+        {
+            // Parse never throws on bad input; a failing message resolver keeps the default message.
+        }
         _diagnostics.Add(diagnostic);
     }
 }

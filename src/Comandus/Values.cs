@@ -44,10 +44,12 @@ public readonly struct ValueMatch<T>
 public sealed class ValueContext
 {
     private readonly Func<int, bool> _isKeyAt;
+    private readonly int _trimmedLength;
 
-    internal ValueContext(string input, int start, char separator, bool untilNextKey, Func<int, bool> isKeyAt)
+    internal ValueContext(string input, int start, int trimmedLength, char separator, bool untilNextKey, Func<int, bool> isKeyAt)
     {
         Input = input;
+        _trimmedLength = trimmedLength;
         Start = start;
         Separator = separator;
         UntilNextKey = untilNextKey;
@@ -66,6 +68,14 @@ public sealed class ValueContext
 
     /// <summary>The rest of the input from <see cref="Start"/>.</summary>
     public string Rest => Input.Substring(Start);
+
+    // The rest without trailing whitespace when shorter than maxLength, else null: a check for a short unfinished
+    // value (a code still being typed) then costs no copy of a long rest at every position.
+    internal string? ShortRest(int maxLength)
+    {
+        var length = Math.Max(0, _trimmedLength - Start);
+        return length < maxLength ? Input.Substring(Start, length) : null;
+    }
 
     /// <summary>True when a key of the current schema starts at <paramref name="position"/>.</summary>
     public bool IsKeyAt(int position) => _isKeyAt(position);
@@ -115,18 +125,10 @@ public sealed class ValueContext
     }
 }
 
-internal readonly struct RawMatch
+internal readonly struct RawMatch(ParseState state, int length, object? value, string? error)
 {
-    public RawMatch(ParseState state, int length, object? value, string? error)
-    {
-        State = state;
-        Length = length;
-        Value = value;
-        Error = error;
-    }
-
-    public ParseState State { get; }
-    public int Length { get; }
-    public object? Value { get; }
-    public string? Error { get; }
+    public ParseState State { get; } = state;
+    public int Length { get; } = length;
+    public object? Value { get; } = value;
+    public string? Error { get; } = error;
 }

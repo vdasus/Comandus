@@ -54,6 +54,8 @@ public readonly struct FieldStart
     {
         if (string.IsNullOrWhiteSpace(defaultCurrency)) throw new ArgumentException("Default currency must not be empty.", nameof(defaultCurrency));
         if (minorDigits < 0 || minorDigits > 8) throw new ArgumentOutOfRangeException(nameof(minorDigits));
+        if (suffixes != null && suffixes.Any(s => string.IsNullOrEmpty(s.Key) || string.IsNullOrWhiteSpace(s.Value)))
+            throw new ArgumentException("Currency suffixes and their currency codes must not be empty.", nameof(suffixes));
         return Add(Matchers.Money(defaultCurrency, suffixes ?? new Dictionary<string, string>(), minorDigits));
     }
 

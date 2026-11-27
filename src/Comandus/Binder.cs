@@ -67,7 +67,15 @@ internal static class Binder
         {
             if (type == typeof(string)) return System.Convert.ToString(value, CultureInfo.InvariantCulture);
             if (type.IsEnum && value is string name) return Enum.Parse(type, name, ignoreCase: true);
-            if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(type)) return System.Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
+            if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(type))
+            {
+                var converted = System.Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
+                // ChangeType rounds silently (2.5m to int gives 2); a value that does not convert back was changed.
+                // Strings are exempt: Digits "0123" to int is a wanted conversion.
+                if (value is not string && !Equals(System.Convert.ChangeType(converted, value.GetType(), CultureInfo.InvariantCulture), value))
+                    throw Error(value, target, property, field, null);
+                return converted;
+            }
         }
         catch (Exception e) when (e is FormatException or InvalidCastException or OverflowException or ArgumentException)
         {
@@ -77,5 +85,5 @@ internal static class Binder
     }
 
     private static InvalidOperationException Error(object value, Type target, PropertyInfo property, Field field, Exception? inner) =>
-        new($"Cannot bind field '{field.DisplayName}' value '{value}' ({value.GetType().Name}) to {property.DeclaringType?.Name}.{property.Name} ({target.Name}).", inner);
+        new($"Cannot bind field '{field.DisplayName}' value '{System.Convert.ToString(value, CultureInfo.InvariantCulture)}' ({value.GetType().Name}) to {property.DeclaringType?.Name}.{property.Name} ({target.Name}).", inner);
 }

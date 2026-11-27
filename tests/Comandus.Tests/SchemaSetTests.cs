@@ -227,7 +227,7 @@ public class SchemaBuildTests
     public void Schema_without_fields_and_empty_set_throw()
     {
         ((Action)(() => SchemaSet.Create().Schema("empty", _ => { }).Build())).Should().Throw<InvalidOperationException>().WithMessage("*'empty' has no fields*");
-        ((Action)(() => SchemaSet.Create().Build())).Should().Throw<InvalidOperationException>();
+        ((Action)(() => SchemaSet.Create().Build())).Should().Throw<InvalidOperationException>().WithMessage("Add at least one schema.");
     }
 
     [Theory]
@@ -251,14 +251,14 @@ public class SchemaBuildTests
         var field = schema.Key("AK").Digits(11);
         builder.Build();
 
-        ((Action)(() => field.Required())).Should().Throw<InvalidOperationException>();
-        ((Action)(() => field.Many())).Should().Throw<InvalidOperationException>();
-        ((Action)(() => field.Default("1"))).Should().Throw<InvalidOperationException>();
-        ((Action)(() => field.Named("X"))).Should().Throw<InvalidOperationException>();
-        ((Action)(() => schema.Key("NR").Text())).Should().Throw<InvalidOperationException>();
-        ((Action)(() => builder.Schema("other"))).Should().Throw<InvalidOperationException>();
-        ((Action)(() => builder.WithSeparator(';'))).Should().Throw<InvalidOperationException>();
-        ((Action)(() => builder.Build())).Should().Throw<InvalidOperationException>();
+        ((Action)(() => field.Required())).Should().Throw<InvalidOperationException>().WithMessage("*cannot change after the schema set is built*");
+        ((Action)(() => field.Many())).Should().Throw<InvalidOperationException>().WithMessage("*cannot change after the schema set is built*");
+        ((Action)(() => field.Default("1"))).Should().Throw<InvalidOperationException>().WithMessage("*cannot change after the schema set is built*");
+        ((Action)(() => field.Named("X"))).Should().Throw<InvalidOperationException>().WithMessage("*cannot change after the schema set is built*");
+        ((Action)(() => schema.Key("NR").Text())).Should().Throw<InvalidOperationException>().WithMessage("*cannot change after the schema set is built*");
+        ((Action)(() => builder.Schema("other"))).Should().Throw<InvalidOperationException>().WithMessage("The schema set is already built.");
+        ((Action)(() => builder.WithSeparator(';'))).Should().Throw<InvalidOperationException>().WithMessage("The schema set is already built.");
+        ((Action)(() => builder.Build())).Should().Throw<InvalidOperationException>().WithMessage("The schema set is already built.");
         field.IsRequired.Should().BeFalse();
     }
 

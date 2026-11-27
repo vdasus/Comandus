@@ -188,7 +188,7 @@ public class ValidateAndPatternRecoveryTests
 
         var act = () => field.Validate(_ => true, "x");
 
-        act.Should().Throw<InvalidOperationException>();
+        act.Should().Throw<InvalidOperationException>().WithMessage("*cannot change after the schema set is built*");
     }
 
     [Fact]

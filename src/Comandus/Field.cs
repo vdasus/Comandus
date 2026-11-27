@@ -140,6 +140,12 @@ public sealed class Field<T> : Field
             // Parse never throws on bad input, even when a converter or custom matcher does.
             return new RawMatch(ParseState.Invalid, 0, null, e.Message);
         }
-        return new RawMatch(m.State, m.Length, m.State == ParseState.Complete ? m.Value : null, m.Error);
+
+        // A custom matcher may report a length past the input; spans must stay inside it.
+        var length = Math.Min(m.Length, context.Remaining);
+        // default(ValueMatch<T>) reads as Complete with length 0, which would never advance the parser.
+        if (m.State == ParseState.Complete && length == 0)
+            return new RawMatch(ParseState.Invalid, 0, null, "the matcher consumed no characters");
+        return new RawMatch(m.State, length, m.State == ParseState.Complete ? m.Value : null, m.Error);
     }
 }

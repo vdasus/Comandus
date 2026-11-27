@@ -67,3 +67,19 @@ With several schemas, each schema's first declared keyed field is its selector, 
 ## 2026-11-27 Error recovery stops at the next meaningful token
 
 After an invalid value or unrecognized input the parser skips to the next separator, a key whose value reads valid, a complete pattern value, or a key being typed at the end of the input. Error spans exclude trailing whitespace. A matcher or converter that throws becomes `InvalidValue`. **Why:** a bare one-letter key also matches inside bad text; a live UI must not highlight the key the operator is typing as part of an error; `Parse` never throws on bad input.
+
+## 2026-11-27 ReSharper suggestions: primary constructors only
+
+Of the ReSharper modernizations, only primary constructors are kept (`Parser`, `RawMatch`, `Money`, `ComandusAttribute`). Collection expressions, ternary-throw guards and empty `<exception>` doc stubs were reverted. `Comandus.sln.DotSettings` is committed for the shared dictionary. **Why:** the owner's choice; guard clauses read more clearly than ternary throws, and empty exception tags documented exceptions that are never thrown.
+
+## 2026-11-27 Money rejects more fraction digits than the currency has
+
+`Money` with a decimal separator accepts at most `minorDigits` fraction digits; `100.555` or `1,000` (for 2 minor digits) is `InvalidValue`. `,` stays a decimal separator, never a thousands separator. **Why:** silently keeping sub-cent amounts or reading `1,000` as one euro corrupts amounts without a visible error.
+
+## 2026-11-27 Binding is lossless; defaults and first value stay
+
+`BindTo` throws `InvalidOperationException` when a numeric conversion changes the value (`2.5` to `int`, `300` to `byte`); text to number (`Digits` `"0123"` to `int`) stays allowed. An absent field with a default binds the default; a field typed several times binds the first value to a single-value property. **Why:** silent rounding loses data; defaults and first-value binding are intended and tested behaviour, so the doc was corrected instead of the code.
+
+## 2026-11-27 Parse stays linear and never throws on misbehaving callbacks
+
+The parser clamps a custom matcher's length to the input, treats a zero-length `Complete` (including `default(ValueMatch<T>)`) as `InvalidValue`, ignores exceptions from the `WithMessages` resolver, and bounds "key still being typed" checks by the longest key instead of copying the rest of the input at every position. `SchemaSetBuilder.Build` freezes schemas only after all checks pass. **Why:** a buggy callback hung the parser or threw out of `Parse`; 80 000 characters of junk took 3.3 s (now about 20 ms), which matters when a server parses untrusted input.
