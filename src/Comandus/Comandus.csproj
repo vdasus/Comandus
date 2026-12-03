@@ -7,7 +7,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
     <PackageId>Comandus</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Description>Turn a short typed string into a typed set of commands: fast data entry with declarative schemas, tolerant parsing, live diagnostics and easy binding.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Authors>vdasus</Authors>
