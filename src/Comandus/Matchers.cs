@@ -7,6 +7,9 @@ namespace Comandus;
 
 internal static class Matchers
 {
+    // Longest rest that a regex isPrefix predicate is asked about.
+    internal const int MAX_PREFIX_LENGTH = 256;
+
     private static bool IsDigit(char c) => c >= '0' && c <= '9';
 
     private static int CountDigits(string s, int start, int max = int.MaxValue)
@@ -107,9 +110,9 @@ internal static class Matchers
             var m = regex.Match(ctx.Input, ctx.Start);
             if (m.Success && m.Length > 0) return ValueMatch<T>.Complete(m.Length, convert(m));
             if (isPrefix == null) return ValueMatch<T>.Invalid(0, "does not match the expected format");
-            // shortcut: isPrefix gets the whole rest, so a long junk input costs O(n) per position; bound it if that shows up.
-            var rest = ctx.Rest.TrimEnd();
-            if (rest.Length > 0 && isPrefix(rest)) return ValueMatch<T>.Incomplete(rest.Length);
+            // Only a short rest can be a value still being typed; a long one would cost a copy of the rest at every position.
+            var rest = ctx.ShortRest(MAX_PREFIX_LENGTH);
+            if (rest is { Length: > 0 } && isPrefix(rest)) return ValueMatch<T>.Incomplete(rest.Length);
             return ValueMatch<T>.Invalid(0, "does not match the expected format");
         };
     }

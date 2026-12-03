@@ -63,7 +63,7 @@ public readonly struct FieldStart
     public Field<string> Text() => Add(Matchers.Text(), isText: true);
 
     /// <summary>Text matching <paramref name="pattern"/> at the current position.</summary>
-    /// <param name="isPrefix">Optional: true when the rest of the input could still grow into a match (gives <see cref="ParseState.Incomplete"/>).</param>
+    /// <param name="isPrefix">Optional: true when the rest of the input could still grow into a match (gives <see cref="ParseState.Incomplete"/>). Called only for a rest shorter than 256 characters, trailing whitespace excluded.</param>
     public Field<string> Regex(string pattern, RegexOptions options = RegexOptions.None, Func<string, bool>? isPrefix = null)
         => Add(Matchers.Regex(pattern, options, isPrefix, m => m.Value));
 

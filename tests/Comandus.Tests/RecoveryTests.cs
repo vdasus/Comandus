@@ -262,4 +262,18 @@ public class ValidateAndPatternRecoveryTests
         isPrefix.Received().Invoke("GGG12");
         isPrefix.DidNotReceive().Invoke("GGG12  ");
     }
+
+    [Fact]
+    [Trait("Category", "Parser")]
+    [Trait("Priority", "High")]
+    public void Regex_prefix_predicate_never_gets_a_long_rest()
+    {
+        var lengths = new List<int>();
+        var set = Single(s => { s.Key("AK").Digits(11); s.Pattern("Plate").Regex("[A-Z]{3}[0-9]{3}", isPrefix: t => { lengths.Add(t.Length); return t.Length < 6; }); });
+
+        var result = set.Parse("AK" + CODE + " " + new string('!', 10_000) + "#GGG12");
+
+        result.Diags().Last().Code.Should().Be(DiagnosticCode.IncompleteValue);
+        lengths.Should().NotBeEmpty().And.NotContain(n => n >= Matchers.MAX_PREFIX_LENGTH);
+    }
 }
