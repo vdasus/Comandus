@@ -6,14 +6,17 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write   # create the GitHub release
-  id-token: write   # NuGet trusted publishing (OIDC)
+  contents: read
 
 jobs:
-  publish:
+  # Build, test and pack run third-party package code (MSBuild targets, test adapters),
+  # so this job holds no write token and no OIDC permission.
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
@@ -23,14 +26,36 @@ jobs:
           dotnet test --solution Comandus.slnx -c Release --no-build
       - name: Pack
         run: dotnet pack src/Comandus -c Release -o out -p:Version=${GITHUB_REF_NAME#v}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the GitHub release
+      id-token: write   # NuGet trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: out
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
       - name: NuGet login
         id: login
         uses: NuGet/login@v1
         with:
           user: vdasus
       - name: Push to nuget.org
-        run: dotnet nuget push "out/*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
+        run: dotnet nuget push "out/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
       - name: GitHub release
-        run: gh release create "$GITHUB_REF_NAME" out/*.nupkg out/*.snupkg --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" out/*.nupkg out/*.snupkg --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
