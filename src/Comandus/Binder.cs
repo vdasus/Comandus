@@ -66,7 +66,15 @@ internal static class Binder
         try
         {
             if (type == typeof(string)) return System.Convert.ToString(value, CultureInfo.InvariantCulture);
-            if (type.IsEnum && value is string name) return Enum.Parse(type, name, ignoreCase: true);
+            if (type.IsEnum && value is string name)
+            {
+                // Only a member name binds: Enum.Parse also accepts numbers ("99") and lists ("R1,Kasko").
+                var member = Enum.GetNames(type).FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+                return member != null ? Enum.Parse(type, member) : throw Error(value, target, property, field, null);
+            }
+            // ChangeType reads ',' as a thousands separator ("1,5" to 15); the parser reads it as a decimal separator.
+            if (value is string text && text.IndexOf(',') >= 0 && (type == typeof(decimal) || type == typeof(double) || type == typeof(float)))
+                throw Error(value, target, property, field, null);
             if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(type))
             {
                 var converted = System.Convert.ChangeType(value, type, CultureInfo.InvariantCulture);

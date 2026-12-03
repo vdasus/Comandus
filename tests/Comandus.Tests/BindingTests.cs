@@ -133,6 +133,7 @@ public class BindingTests
         public int Text { get; set; }
         public decimal Amount { get; set; }
         public Risk Risk { get; set; }
+        public decimal Price { get; set; }
     }
 
     [Theory]
@@ -142,6 +143,9 @@ public class BindingTests
     [InlineData("Tabc")]
     [InlineData("A100")]
     [InlineData("Rzzz")]
+    [InlineData("R99")]
+    [InlineData("RR1,Kasko")]
+    [InlineData("P1,5")]
     public void Failed_conversion_throws_invalid_operation(string input)
     {
         var set = Single(s =>
@@ -150,6 +154,7 @@ public class BindingTests
             s.Key("T").Text().Named("Text");
             s.Key("A").Money().Named("Amount");
             s.Key("R").Text().Named("Risk");
+            s.Key("P").Text().Named("Price");
         });
         var result = set.Parse(input);
         result.IsComplete.Should().BeTrue();
