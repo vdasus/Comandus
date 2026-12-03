@@ -83,3 +83,15 @@ Of the ReSharper modernizations, only primary constructors are kept (`Parser`, `
 ## 2026-11-27 Parse stays linear and never throws on misbehaving callbacks
 
 The parser clamps a custom matcher's length to the input, treats a zero-length `Complete` (including `default(ValueMatch<T>)`) as `InvalidValue`, ignores exceptions from the `WithMessages` resolver, and bounds "key still being typed" checks by the longest key instead of copying the rest of the input at every position. `SchemaSetBuilder.Build` freezes schemas only after all checks pass. **Why:** a buggy callback hung the parser or threw out of `Parse`; 80 000 characters of junk took 3.3 s (now about 20 ms), which matters when a server parses untrusted input.
+
+## 2026-12-03 Text binds to an enum by member name only; no comma in text to fractional numbers
+
+`BindTo` binds a text value to an enum property only when it equals a member name (case-insensitive); a number (`99`) or a list (`R1,Kasko`) throws `InvalidOperationException`. Text with `,` bound to `decimal`, `double` or `float` throws too. **Why:** `Enum.Parse` produced undefined members or bitwise combinations, and `Convert.ChangeType` read `1,5` as 15, while the parser reads `,` as a decimal separator; both were silent data corruption.
+
+## 2026-12-03 Regex prefix predicate sees at most 255 characters
+
+A regex field's `isPrefix` predicate is called only when the rest of the input, trailing whitespace excluded, is shorter than 256 characters (`Matchers.MAX_PREFIX_LENGTH`). **Why:** passing the whole rest at every position during recovery made parsing quadratic (40 000 characters took 200 ms instead of 5 ms); a value still being typed is never that long.
+
+## 2026-12-03 Release workflow: unprivileged build job, separate publish job
+
+`release.yml` builds, tests and packs in a job with `contents: read` and `persist-credentials: false`, and hands the packages over as an artifact to a `publish` job that alone has `id-token: write` and `contents: write` and runs no build. **Why:** build and test run third-party package code; in one job that code could mint the NuGet OIDC token or use the write token.
