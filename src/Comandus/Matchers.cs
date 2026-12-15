@@ -10,6 +10,9 @@ internal static class Matchers
     // Longest rest that a regex isPrefix predicate is asked about.
     internal const int MAX_PREFIX_LENGTH = 256;
 
+    // Every number with this many digits fits decimal without rounding.
+    private const int MAX_EXACT_DIGITS = 28;
+
     private static bool IsDigit(char c) => c >= '0' && c <= '9';
 
     private static int CountDigits(string s, int start, int max = int.MaxValue)
@@ -55,14 +58,22 @@ internal static class Matchers
         return whole;
     }
 
+    // decimal.TryParse rounds a number with a fraction that has more digits than decimal holds; such a number fails here.
+    private static bool TryReadDecimal(string digits, out decimal value)
+    {
+        value = 0;
+        if (digits.IndexOf('.') >= 0 && digits.TrimStart('0').Length - 1 > MAX_EXACT_DIGITS) return false;
+        return decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
+    }
+
     public static ValueMatcher<decimal> Decimal() => ctx =>
     {
         var n = ReadNumber(ctx.Input, ctx.Start, out var digits, out _);
         if (n < 0) return ValueMatch<decimal>.Incomplete(ctx.Remaining);
         if (n == 0) return ValueMatch<decimal>.Invalid(0, "expected a number");
-        return decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+        return TryReadDecimal(digits, out var value)
             ? ValueMatch<decimal>.Complete(n, value)
-            : ValueMatch<decimal>.Invalid(n, "number is too large");
+            : ValueMatch<decimal>.Invalid(n, "number has too many digits");
     };
 
     public static ValueMatcher<Money> Money(string defaultCurrency, IReadOnlyDictionary<string, string> suffixes, int minorDigits)
@@ -78,7 +89,7 @@ internal static class Matchers
             // Also rejects "1,000" read as a thousands group: ',' is a decimal separator here.
             if (hasFraction && digits.Length - digits.IndexOf('.') - 1 > minorDigits)
                 return ValueMatch<Money>.Invalid(n, minorDigits == 0 ? "amount has no fraction part" : $"amount has more than {minorDigits} fraction digits");
-            if (!decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
+            if (!TryReadDecimal(digits, out var amount))
                 return ValueMatch<Money>.Invalid(n, "amount is too large");
             if (!hasFraction) amount /= divisor;
 

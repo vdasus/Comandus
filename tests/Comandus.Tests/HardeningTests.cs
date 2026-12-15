@@ -234,7 +234,7 @@ public class HardeningTests
     [Trait("Category", "Parser")]
     public void Long_input_never_throws()
     {
-        var (set, ak, _) = PolicySet();
+        var (set, ak, _) = PolicySet(maxInputLength: 30_000);
         var input = "AK" + CODE + new string('#', 10_000) + "NR" + new string('x', 10_000);
 
         var result = set.Parse(input);
@@ -250,7 +250,7 @@ public class HardeningTests
     public async Task Long_junk_input_parses_in_linear_time()
     {
         // Linear scanning takes about 50 ms here; copying the rest at every position took 4 to 20 s.
-        var set = Single(s =>
+        var set = Single(300_000, s =>
         {
             s.Key("AK").Digits(11);
             s.Key("TP").Lookup(("CA", 1), ("VCA", 2));
@@ -386,6 +386,106 @@ public class HardeningTests
     }
 
     [Fact]
+    [Trait("Category", "Parser")]
+    [Trait("Category", "Security")]
+    [Trait("Priority", "High")]
+    public void Input_over_the_default_limit_is_rejected_without_running_matchers()
+    {
+        var calls = 0;
+        var set = Single(s => s.Key("REP").Text().Default("none").Validate(_ => { calls++; return false; }, "bad"));
+        var input = "x" + string.Concat(Enumerable.Repeat("REP", 4_000));
+
+        var result = set.Parse(input);
+
+        result.Diags().Should().Equal((DiagnosticCode.InputTooLong, ParseState.Invalid, Span(0, input.Length)));
+        result.Schema.Should().BeNull();
+        result.Commands.Should().BeEmpty();
+        calls.Should().Be(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Parser")]
+    [Trait("Category", "Security")]
+    public void Max_input_length_is_inclusive_and_applies_to_an_explicit_schema()
+    {
+        Field<string> text = null!;
+        var set = Single(5, s => text = s.Key("T").Text());
+
+        set.MaxInputLength.Should().Be(5);
+        set.Parse("Tabcd").Get(text).Should().Be("abcd");
+        set.Parse("Tabcde", "s").Diagnostics.Should().ContainSingle().Which.Code.Should().Be(DiagnosticCode.InputTooLong);
+        var act = () => SchemaSet.Create().WithMaxInputLength(0);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [Trait("Category", "ValueTypes")]
+    [Trait("Priority", "High")]
+    [InlineData("M9999999999999999999999999999.55")]
+    [InlineData("D9999999999999999999999999999.55")]
+    [InlineData("D0.12345678901234567890123456789012345")]
+    public void Number_that_decimal_would_round_is_invalid(string input)
+    {
+        var set = Single(s => { s.Key("M").Money(); s.Key("D").Decimal(); });
+
+        var result = set.Parse(input);
+
+        result.Commands.Should().BeEmpty();
+        result.Diagnostics.Should().ContainSingle().Which.Code.Should().Be(DiagnosticCode.InvalidValue);
+    }
+
+    [Fact]
+    [Trait("Category", "ValueTypes")]
+    public void Number_with_28_digits_is_read_exactly()
+    {
+        Field<decimal> number = null!;
+        var set = Single(s => number = s.Key("D").Decimal());
+
+        set.Parse("D00099999999999999999999999999.55").Get(number).Should().Be(99999999999999999999999999.55m);
+    }
+
+    public sealed class Converted
+    {
+        public DateTime? Due { get; set; }
+        public double Ratio { get; set; }
+        public float Share { get; set; }
+    }
+
+    [Theory]
+    [Trait("Category", "Binding")]
+    [Trait("Priority", "High")]
+    [InlineData("D03.04.2026")]
+    [InlineData("D03/04/2026")]
+    [InlineData("D3.4")]
+    [InlineData("R1e400")]
+    [InlineData("RNaN")]
+    [InlineData("S1e40")]
+    public void Text_with_an_ambiguous_date_or_no_finite_number_does_not_bind(string input)
+    {
+        var result = ConvertedSet().Parse(input);
+        result.IsComplete.Should().BeTrue();
+
+        var act = () => result.Bind<Converted>();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("Cannot bind field*");
+    }
+
+    [Fact]
+    [Trait("Category", "Binding")]
+    public void Text_with_an_iso_date_binds()
+    {
+        ConvertedSet().Parse("D2026-04-03").Bind<Converted>().Due.Should().Be(new DateTime(2026, 4, 3));
+        ConvertedSet().Parse("D2026-04-03 10:30").Bind<Converted>().Due.Should().Be(new DateTime(2026, 4, 3, 10, 30, 0));
+    }
+
+    private static SchemaSet ConvertedSet() => Single(s =>
+    {
+        s.Key("D").Text().Named("Due");
+        s.Key("R").Text().Named("Ratio");
+        s.Key("S").Text().Named("Share");
+    });
+
+    [Fact]
     [Trait("Category", "Schema")]
     public void Field_flags_follow_the_definition()
     {
@@ -405,10 +505,10 @@ public class HardeningTests
         pattern.ValueType.Should().Be(typeof(string));
     }
 
-    private static (SchemaSet Set, Field<string> Ak, Field<string> Nr) PolicySet()
+    private static (SchemaSet Set, Field<string> Ak, Field<string> Nr) PolicySet(int maxInputLength = 10_000)
     {
         Field<string> ak = null!, nr = null!;
-        var set = Single(s => { ak = s.Key("AK").Digits(11).Required(); nr = s.Key("NR").Text().Required(); });
+        var set = Single(maxInputLength, s => { ak = s.Key("AK").Digits(11).Required(); nr = s.Key("NR").Text().Required(); });
         return (set, ak, nr);
     }
 }

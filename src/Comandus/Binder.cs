@@ -75,12 +75,18 @@ internal static class Binder
             // ChangeType reads ',' as a thousands separator ("1,5" to 15); the parser reads it as a decimal separator.
             if (value is string text && text.IndexOf(',') >= 0 && (type == typeof(decimal) || type == typeof(double) || type == typeof(float)))
                 throw Error(value, target, property, field, null);
+            // ChangeType reads "03.04.2026" month first; only year-month-day has one reading.
+            if (value is string date && type == typeof(DateTime) && !StartsWithIsoDate(date))
+                throw Error(value, target, property, field, null);
             if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(type))
             {
                 var converted = System.Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
                 // ChangeType rounds silently (2.5m to int gives 2); a value that does not convert back was changed.
                 // Strings are exempt: Digits "0123" to int is a wanted conversion.
                 if (value is not string && !Equals(System.Convert.ChangeType(converted, value.GetType(), CultureInfo.InvariantCulture), value))
+                    throw Error(value, target, property, field, null);
+                // "1e400" becomes Infinity on .NET, while .NET Framework throws.
+                if (value is string && (converted is double d && (double.IsNaN(d) || double.IsInfinity(d)) || converted is float f && (float.IsNaN(f) || float.IsInfinity(f))))
                     throw Error(value, target, property, field, null);
                 return converted;
             }
@@ -91,6 +97,9 @@ internal static class Binder
         }
         throw Error(value, target, property, field, null);
     }
+
+    private static bool StartsWithIsoDate(string text) =>
+        text.Length >= 10 && DateTime.TryParseExact(text.Substring(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     private static InvalidOperationException Error(object value, Type target, PropertyInfo property, Field field, Exception? inner) =>
         new($"Cannot bind field '{field.DisplayName}' value '{System.Convert.ToString(value, CultureInfo.InvariantCulture)}' ({value.GetType().Name}) to {property.DeclaringType?.Name}.{property.Name} ({target.Name}).", inner);

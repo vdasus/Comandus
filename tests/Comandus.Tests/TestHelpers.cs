@@ -15,6 +15,10 @@ internal static class TestHelpers
     /// <summary>A set with one schema named "s".</summary>
     public static SchemaSet Single(Action<SchemaBuilder> define) => SchemaSet.Create().Schema("s", define).Build();
 
+    /// <summary>Like <see cref="Single(Action{SchemaBuilder})"/>, for inputs longer than the default limit.</summary>
+    public static SchemaSet Single(int maxInputLength, Action<SchemaBuilder> define) =>
+        SchemaSet.Create().WithMaxInputLength(maxInputLength).Schema("s", define).Build();
+
     /// <summary>Diagnostics as (code, state, span) for exact comparison.</summary>
     public static IEnumerable<(DiagnosticCode Code, ParseState State, TextSpan Span)> Diags(this ParseResult result) =>
         result.Diagnostics.Select(d => (d.Code, d.State, d.Span));

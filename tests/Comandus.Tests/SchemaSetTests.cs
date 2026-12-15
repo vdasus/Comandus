@@ -186,6 +186,16 @@ public class SchemaBuildTests
 
     [Fact]
     [Trait("Category", "Schema")]
+    [Trait("Priority", "High")]
+    public void Field_name_equal_to_the_key_of_another_field_throws()
+    {
+        var act = () => Single(s => { s.Key("SUM").Integer().Named("Amount"); s.Key("AMOUNT").Integer().Named("Other"); });
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*field name 'Amount' is the key of field 'Other (AMOUNT)'*");
+    }
+
+    [Fact]
+    [Trait("Category", "Schema")]
     public void Duplicate_schema_name_throws()
     {
         var builder = SchemaSet.Create();

@@ -95,3 +95,11 @@ A regex field's `isPrefix` predicate is called only when the rest of the input, 
 ## 2026-12-03 Release workflow: unprivileged build job, separate publish job
 
 `release.yml` builds, tests and packs in a job with `contents: read` and `persist-credentials: false`, and hands the packages over as an artifact to a `publish` job that alone has `id-token: write` and `contents: write` and runs no build. **Why:** build and test run third-party package code; in one job that code could mint the NuGet OIDC token or use the write token.
+
+## 2026-12-15 Input length is capped, 10 000 characters by default
+
+`SchemaSet.MaxInputLength` (`WithMaxInputLength`) bounds the input; a longer one is not parsed and gives a single `InputTooLong` diagnostic. This corrects "Parse stays linear" (2026-11-27): that holds for short values only. **Why:** recovery runs matchers at every position, and unbounded ones (validated `Text`, keyless `Integer` or `Money`, a regex with `+`) read to the end each time; 80 000 characters took 3 to 8 s. A cap also bounds the author's own regexes and matchers; nobody types 10 000 characters.
+
+## 2026-12-15 Text with more than one reading does not bind; numbers are never rounded
+
+`BindTo` binds text to `DateTime` only when it starts with `yyyy-MM-dd`, and to `double` or `float` only when the number is finite. `Decimal` and `Money` with a fraction accept at most 28 significant digits. A field name equal to the key of another field fails at build time. **Why:** `03.04.2026` was bound as 4 March, large amounts were rounded, and such a name bound the wrong field, all without an error.

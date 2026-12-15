@@ -42,6 +42,13 @@ public sealed class Schema
             if (!keys.Add(field.Key)) throw new InvalidOperationException($"Schema '{Name}': duplicate key '{field.Key}'.");
         }
 
+        // Binding and the indexer look a field up by name or key, so a name equal to another field's key is ambiguous.
+        foreach (var field in _fields)
+        {
+            var other = _fields.FirstOrDefault(f => f != field && string.Equals(f.Key, field.Name, StringComparison.OrdinalIgnoreCase));
+            if (other != null) throw new InvalidOperationException($"Schema '{Name}': field name '{field.Name}' is the key of field '{other.DisplayName}'.");
+        }
+
         var keyed = _fields.Where(f => f.Key != null).ToList();
         foreach (var a in keyed)
         foreach (var b in keyed)
@@ -115,6 +122,7 @@ public sealed class SchemaSetBuilder
 {
     private readonly List<SchemaBuilder> _schemas = new();
     private char _separator = '#';
+    private int _maxInputLength = 10_000;
     private Func<Diagnostic, string?>? _messages;
     private bool _built;
 
@@ -148,6 +156,19 @@ public sealed class SchemaSetBuilder
     }
 
     /// <summary>
+    /// Longest input that is parsed, in characters. Default 10 000. A longer input gives only an
+    /// <see cref="DiagnosticCode.InputTooLong"/> diagnostic. Parsing time can grow with the square of the length,
+    /// so raise the limit only for input from a trusted source.
+    /// </summary>
+    public SchemaSetBuilder WithMaxInputLength(int maxLength)
+    {
+        EnsureNotBuilt();
+        if (maxLength <= 0) throw new ArgumentOutOfRangeException(nameof(maxLength));
+        _maxInputLength = maxLength;
+        return this;
+    }
+
+    /// <summary>
     /// Replaces diagnostic messages, e.g. to translate them. Return null to keep the default English message.
     /// An exception from <paramref name="resolver"/> is ignored and the default message is kept.
     /// </summary>
@@ -159,7 +180,7 @@ public sealed class SchemaSetBuilder
     }
 
     /// <summary>Checks the schemas and returns an immutable, thread-safe schema set.</summary>
-    /// <exception cref="InvalidOperationException">A schema is invalid (no fields, duplicate keys or names, conflicting selectors).</exception>
+    /// <exception cref="InvalidOperationException">A schema is invalid (no fields, duplicate keys or names, a name equal to another field's key, conflicting selectors).</exception>
     public SchemaSet Build()
     {
         EnsureNotBuilt();
@@ -191,7 +212,7 @@ public sealed class SchemaSetBuilder
 
         foreach (var s in schemas) s.Freeze();
         _built = true;
-        return new SchemaSet(schemas, _separator, _messages, warnings);
+        return new SchemaSet(schemas, _separator, _maxInputLength, _messages, warnings);
     }
 
     private void EnsureNotBuilt()
@@ -205,10 +226,11 @@ public sealed class SchemaSet
 {
     private readonly Schema[] _schemas;
 
-    internal SchemaSet(Schema[] schemas, char separator, Func<Diagnostic, string?>? messages, List<string> warnings)
+    internal SchemaSet(Schema[] schemas, char separator, int maxInputLength, Func<Diagnostic, string?>? messages, List<string> warnings)
     {
         _schemas = schemas;
         Separator = separator;
+        MaxInputLength = maxInputLength;
         Messages = messages;
         Warnings = warnings.ToArray();
     }
@@ -218,6 +240,9 @@ public sealed class SchemaSet
 
     public IReadOnlyList<Schema> Schemas => _schemas;
     public char Separator { get; }
+
+    /// <summary>Longest input that is parsed, in characters; see <see cref="SchemaSetBuilder.WithMaxInputLength"/>.</summary>
+    public int MaxInputLength { get; }
 
     /// <summary>Non-fatal findings from <see cref="SchemaSetBuilder.Build"/>, e.g. a key that is a prefix of another.</summary>
     public IReadOnlyList<string> Warnings { get; }

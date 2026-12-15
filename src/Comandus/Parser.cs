@@ -22,7 +22,16 @@ internal sealed class Parser(SchemaSet set, string input)
     public ParseResult Run(Schema? schema)
     {
         var i = SkipTrivia(0);
-        _schema = schema ?? SelectSchema(i);
+        if (Length > set.MaxInputLength)
+        {
+            // Recovery runs matchers at every position and each may read to the end of the input, so the length must be bounded.
+            AddToken(TokenKind.Unrecognized, new TextSpan(0, Length), ParseState.Invalid, null);
+            Report(DiagnosticCode.InputTooLong, ParseState.Invalid, new TextSpan(0, Length), null, $"Input has {Length} characters; at most {set.MaxInputLength} are allowed.");
+        }
+        else
+        {
+            _schema = schema ?? SelectSchema(i);
+        }
         if (_schema != null)
         {
             while ((i = SkipTrivia(i)) < Length) i = ParseAt(i);

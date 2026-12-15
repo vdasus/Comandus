@@ -88,12 +88,15 @@ While the operator types, `AK3710` gives `Incomplete` (not `Invalid`), so a UI c
   (`SUM100.50`). The currency suffix is optional (`E` = EUR, configurable).
 - **Separator.** Free text ends at `#` or at the end of input; `##` is a literal `#`. The separator is
   configurable.
+- **Input length.** At most 10 000 characters by default (`WithMaxInputLength`); a longer input is not parsed and
+  gives an `InputTooLong` diagnostic.
 - **Cardinality.** A field is `Single` or `Many`; it can be `Required` and have a default value.
 - **Tolerant parsing.** Bad input never throws. The result holds the commands parsed so far and
   diagnostics with positions and stable codes. Each token is `Complete`, `Incomplete` (still being typed)
   or `Invalid`, so a UI can show a live preview while the operator types.
 - **Binding.** Typed field handles (`result.Get(field)`), `result.Bind<T>()` / `BindTo(obj)` with
-  `[Comandus("AK")]` overrides, and callbacks (`result.Apply(field, v => ...)`).
+  `[Comandus("AK")]` overrides, and callbacks (`result.Apply(field, v => ...)`). Text binds to a `DateTime`
+  only when it is written as `yyyy-MM-dd`.
 
 ## Roadmap
 
