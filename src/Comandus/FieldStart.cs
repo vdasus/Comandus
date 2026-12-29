@@ -64,12 +64,14 @@ public readonly struct FieldStart
 
     /// <summary>Text matching <paramref name="pattern"/> at the current position.</summary>
     /// <param name="isPrefix">Optional: true when the rest of the input could still grow into a match (gives <see cref="ParseState.Incomplete"/>). Called only for a rest shorter than 256 characters, trailing whitespace excluded.</param>
+    /// <remarks>All regex fields together get about one second per parse; after that their values are invalid. <c>RegexOptions.NonBacktracking</c> is not supported.</remarks>
     public Field<string> Regex(string pattern, RegexOptions options = RegexOptions.None, Func<string, bool>? isPrefix = null)
-        => Add(Matchers.Regex(pattern, options, isPrefix, m => m.Value));
+        => Add(Matchers.Regex(pattern, options, isPrefix, m => m.Value), isRegex: true);
 
     /// <summary>Text matching <paramref name="pattern"/>, converted from the match.</summary>
+    /// <remarks>All regex fields together get about one second per parse; after that their values are invalid. <c>RegexOptions.NonBacktracking</c> is not supported.</remarks>
     public Field<T> Regex<T>(string pattern, Func<Match, T> convert, RegexOptions options = RegexOptions.None, Func<string, bool>? isPrefix = null)
-        => Add(Matchers.Regex(pattern, options, isPrefix, convert ?? throw new ArgumentNullException(nameof(convert))));
+        => Add(Matchers.Regex(pattern, options, isPrefix, convert ?? throw new ArgumentNullException(nameof(convert))), isRegex: true);
 
     /// <summary>One of the codes, longest match, case-insensitive; the value is the code's value.</summary>
     public Field<T> Lookup<T>(IEnumerable<KeyValuePair<string, T>> codes)
@@ -98,10 +100,10 @@ public readonly struct FieldStart
     public Field<T> Custom<T>(ValueMatcher<T> matcher)
         => Add(matcher ?? throw new ArgumentNullException(nameof(matcher)));
 
-    private Field<T> Add<T>(ValueMatcher<T> matcher, bool isText = false)
+    private Field<T> Add<T>(ValueMatcher<T> matcher, bool isText = false, bool isRegex = false)
     {
         if (_builder == null) throw new InvalidOperationException("Create fields through SchemaBuilder.Key or SchemaBuilder.Pattern.");
-        var field = new Field<T>(_builder.Schema, _key, _name, matcher, isText);
+        var field = new Field<T>(_builder.Schema, _key, _name, matcher, isText, isRegex);
         _builder.Add(field);
         return field;
     }

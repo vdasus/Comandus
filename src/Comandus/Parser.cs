@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 
 namespace Comandus;
@@ -12,6 +13,8 @@ internal sealed class Parser(SchemaSet set, string input)
     private readonly Dictionary<Field, int> _counts = new();
     private readonly HashSet<Field> _pending = new();
     private Schema? _schema;
+    private bool[]? _keyStarts;
+    private TimeSpan _regexTime;
 
     // Length without trailing whitespace; computed once so per-position checks need no copy of the rest.
     private readonly int _trimmedLength = TrimmedLength(input);
@@ -93,7 +96,7 @@ internal sealed class Parser(SchemaSet set, string input)
                 return Length;
             }
 
-            var match = key.Match(Context(key, valueStart));
+            var match = Match(key, valueStart);
             if (match.State == ParseState.Invalid)
             {
                 // A key-looking start may be a pattern value, e.g. plate "RRR123" with key "R".
@@ -126,7 +129,7 @@ internal sealed class Parser(SchemaSet set, string input)
     {
         var matches = _schema!.PatternFields
             .Where(f => f.IsMany || Count(f) == 0)
-            .Select(f => (Field: f, Match: f.Match(Context(f, i))))
+            .Select(f => (Field: f, Match: Match(f, i)))
             .ToList();
 
         var complete = matches.Where(m => m.Match.State == ParseState.Complete).ToList();
@@ -214,7 +217,7 @@ internal sealed class Parser(SchemaSet set, string input)
         var key = _schema!.MatchKey(input, i);
         if (key == null) return false;
         var valueStart = SkipWhitespace(i + key.Key!.Length);
-        return valueStart >= Length || key.Match(Context(key, valueStart)).State != ParseState.Invalid;
+        return valueStart >= Length || Match(key, valueStart).State != ParseState.Invalid;
     }
 
     // The start of a key at the very end of the input, after whitespace: "NRAB1234 T" while typing "TP".
@@ -242,7 +245,7 @@ internal sealed class Parser(SchemaSet set, string input)
     }
 
     private bool IsPatternAt(int i) =>
-        _schema!.PatternFields.Any(f => (f.IsMany || Count(f) == 0) && f.Match(Context(f, i)).State == ParseState.Complete);
+        _schema!.PatternFields.Any(f => (f.IsMany || Count(f) == 0) && Match(f, i).State == ParseState.Complete);
 
     private int TrimEnd(int start, int end)
     {
@@ -250,8 +253,29 @@ internal sealed class Parser(SchemaSet set, string input)
         return end;
     }
 
-    private ValueContext Context(Field field, int start) =>
-        new(input, start, _trimmedLength, Separator, field.UntilNextKey, p => _schema!.MatchKey(input, p) != null);
+    // Recovery asks regex fields at every position, so their time is limited for the whole parse, not only per match.
+    private RawMatch Match(Field field, int start)
+    {
+        var context = new ValueContext(input, start, _trimmedLength, Separator, field.UntilNextKey, IsKeyAt);
+        if (!field.IsRegex) return field.Match(context);
+        if (_regexTime >= Matchers.RegexTimeLimit) return new RawMatch(ParseState.Invalid, 0, null, Matchers.REGEX_TIMEOUT_ERROR);
+        var watch = Stopwatch.StartNew();
+        var match = field.Match(context);
+        _regexTime += watch.Elapsed;
+        return match;
+    }
+
+    // Computed once: recovery reads the same text from every position, and comparing all keys each time is slow.
+    private bool IsKeyAt(int position)
+    {
+        if (position >= Length) return false;
+        if (_keyStarts == null)
+        {
+            _keyStarts = new bool[Length];
+            for (var i = 0; i < Length; i++) _keyStarts[i] = _schema!.MatchKey(input, i) != null;
+        }
+        return _keyStarts[position];
+    }
 
     private int SkipTrivia(int i)
     {

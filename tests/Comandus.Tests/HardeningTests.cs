@@ -449,6 +449,7 @@ public class HardeningTests
         public DateTime? Due { get; set; }
         public double Ratio { get; set; }
         public float Share { get; set; }
+        public decimal Amount { get; set; }
     }
 
     [Theory]
@@ -460,7 +461,13 @@ public class HardeningTests
     [InlineData("R1e400")]
     [InlineData("RNaN")]
     [InlineData("S1e40")]
-    public void Text_with_an_ambiguous_date_or_no_finite_number_does_not_bind(string input)
+    [InlineData("D2026-04-03Z")]
+    [InlineData("D2026-04-03T22:00:00+05:00")]
+    [InlineData("R9007199254740993")]
+    [InlineData("S16777217")]
+    [InlineData("A1.234567890123456789012345678949")]
+    [InlineData("A-1.234567890123456789012345678949")]
+    public void Text_that_binding_would_change_does_not_bind(string input)
     {
         var result = ConvertedSet().Parse(input);
         result.IsComplete.Should().BeTrue();
@@ -483,7 +490,80 @@ public class HardeningTests
         s.Key("D").Text().Named("Due");
         s.Key("R").Text().Named("Ratio");
         s.Key("S").Text().Named("Share");
+        s.Key("A").Text().Named("Amount");
     });
+
+    [Fact]
+    [Trait("Category", "Binding")]
+    public void Text_that_keeps_its_value_binds_to_a_number()
+    {
+        var form = ConvertedSet().Parse("R0.1#S16777216#A-1.234567890123456789012345678").Bind<Converted>();
+
+        form.Ratio.Should().Be(0.1);
+        form.Share.Should().Be(16777216f);
+        form.Amount.Should().Be(-1.234567890123456789012345678m);
+    }
+
+    public struct StructForm
+    {
+        public string? Code { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Fact]
+    [Trait("Category", "Binding")]
+    [Trait("Priority", "High")]
+    public void Struct_target_is_filled()
+    {
+        var result = Single(s => s.Key("AK").Digits(11).Named("Code")).Parse("AK" + CODE);
+
+        result.Bind<StructForm>().Code.Should().Be(CODE);
+        result.BindTo(new StructForm { Note = "kept" }).Should().Be(new StructForm { Code = CODE, Note = "kept" });
+    }
+
+    [Theory(Timeout = 10_000)]
+    [Trait("Category", "Parser")]
+    [Trait("Category", "Performance")]
+    [Trait("Priority", "High")]
+    [InlineData("([a-z]+)+!", 60)]          // one match never ends
+    [InlineData("[a-y]+[a-z]+[0-9]", 9_000)] // each match ends, but recovery repeats it at every position
+    public async Task Slow_regex_is_stopped_and_reported(string pattern, int length)
+    {
+        Field<string> code = null!;
+        var set = Single(s => { code = s.Key("AK").Digits(11); s.Pattern("Word").Regex(pattern); });
+
+        var result = await Task.Run(() => set.Parse("AK" + CODE + " " + new string('a', length)), TestContext.Current.CancellationToken);
+
+        result.Get(code).Should().Be(CODE);
+        result.State.Should().Be(ParseState.Invalid);
+    }
+
+    [Fact]
+    [Trait("Category", "Parser")]
+    public void Slow_regex_in_a_keyed_field_explains_the_error()
+    {
+        var result = Single(s => s.Key("V").Regex("([a-z]+)+!")).Parse("V" + new string('z', 60));
+
+        result.Diagnostics.Should().ContainSingle().Which.Detail.Should().Be("matching took too long");
+    }
+
+    [Fact(Timeout = 5_000)]
+    [Trait("Category", "Parser")]
+    [Trait("Category", "Performance")]
+    public async Task Text_until_the_next_key_does_not_slow_down_with_many_keys()
+    {
+        // About 0.5 s here; comparing every key at every character took more than 10 s.
+        var set = Single(s =>
+        {
+            s.Key("AK").Digits(11);
+            for (var i = 0; i < 100; i++) s.Key("K" + i).Digits(3);
+            s.Pattern("Name").Text().EndsAtNextKey().Validate(v => v.Length < 50, "too long");
+        });
+
+        var result = await Task.Run(() => set.Parse("AK!" + new string('z', 9_900)), TestContext.Current.CancellationToken);
+
+        result.Commands.Should().ContainSingle().Which.Text.Should().HaveLength(49);
+    }
 
     [Fact]
     [Trait("Category", "Schema")]

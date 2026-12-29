@@ -103,3 +103,11 @@ A regex field's `isPrefix` predicate is called only when the rest of the input, 
 ## 2026-12-15 Text with more than one reading does not bind; numbers are never rounded
 
 `BindTo` binds text to `DateTime` only when it starts with `yyyy-MM-dd`, and to `double` or `float` only when the number is finite. `Decimal` and `Money` with a fraction accept at most 28 significant digits. A field name equal to the key of another field fails at build time. **Why:** `03.04.2026` was bound as 4 March, large amounts were rounded, and such a name bound the wrong field, all without an error.
+
+## 2026-12-29 Regex fields share a time limit of one second per parse
+
+All `Regex` fields together may take about one second in one `Parse` (`Matchers.RegexTimeLimit`), which is also the timeout of a single match; after that they give `InvalidValue`. This corrects "Input length is capped" (2026-12-15): the length cap alone does not bound an author's regex. **Why:** backtracking can grow exponentially with the length, and recovery repeats a slow match at every position. `RegexOptions.NonBacktracking` is no way out: it does not support the `\G` anchor the matcher uses.
+
+## 2026-12-29 Text that binding would change does not bind
+
+`BindTo` throws for text bound to `decimal` with a fraction and more than 28 significant digits, for a whole number that `double` or `float` cannot hold exactly, and for a `DateTime` with a time zone (`Z`, `+05:00`). Fractions bound to `double` or `float` stay allowed. A struct target is filled and returned. **Why:** numbers were rounded and dates moved to the machine's time zone without an error; fractions such as `0.1` are never exact in binary.

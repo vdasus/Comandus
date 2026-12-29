@@ -228,12 +228,13 @@ public sealed class ParseResult
     /// (<see cref="Field{T}.Default"/>); otherwise its property stays unchanged. A field typed more than once binds
     /// all values to an array or list property, and the first value to a single-value property.
     /// </summary>
-    /// <exception cref="InvalidOperationException">A value cannot be converted to the property type without loss (e.g. 2.5 to an int), or is text with more than one reading (a date not written as yyyy-MM-dd).</exception>
+    /// <exception cref="InvalidOperationException">A value cannot be converted to the property type without loss (e.g. 2.5 to an int), or is text with more than one reading (a date not written as yyyy-MM-dd, or with a time zone).</exception>
     public T BindTo<T>(T target)
     {
         if (target == null) throw new ArgumentNullException(nameof(target));
-        Binder.Bind(this, target);
-        return target;
+        object boxed = target; // a struct is boxed once here, so the filled copy is the one returned
+        Binder.Bind(this, boxed);
+        return (T)boxed;
     }
 
     internal IReadOnlyList<object?> Values(Field field)

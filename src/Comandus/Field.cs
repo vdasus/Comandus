@@ -30,6 +30,8 @@ public abstract class Field
     /// <summary>The CLR type of the value.</summary>
     public abstract Type ValueType { get; }
 
+    internal abstract bool IsRegex { get; }
+
     internal abstract object? DefaultObject { get; }
 
     internal abstract RawMatch Match(ValueContext context);
@@ -53,17 +55,20 @@ public sealed class Field<T> : Field
     private T _default = default!;
     private readonly System.Collections.Generic.List<(Func<T, bool> IsValid, string Error)> _validators = new();
 
-    internal Field(Schema schema, string? key, string name, ValueMatcher<T> matcher, bool isText)
+    internal Field(Schema schema, string? key, string name, ValueMatcher<T> matcher, bool isText, bool isRegex)
         : base(schema, key, name)
     {
         _matcher = matcher;
         _isText = isText;
+        IsRegex = isRegex;
     }
 
     public override Type ValueType => typeof(T);
 
     /// <summary>The value used when the field is absent; meaningful only when <see cref="Field.HasDefault"/> is true.</summary>
     public T DefaultValue => _default;
+
+    internal override bool IsRegex { get; }
 
     internal override object? DefaultObject => _default;
 
@@ -134,6 +139,10 @@ public sealed class Field<T> : Field
                     if (!isValid(m.Value)) return new RawMatch(ParseState.Invalid, m.Length, null, error);
                 }
             }
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            return new RawMatch(ParseState.Invalid, 0, null, Matchers.REGEX_TIMEOUT_ERROR);
         }
         catch (Exception e)
         {

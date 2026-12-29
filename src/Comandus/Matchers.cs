@@ -13,6 +13,10 @@ internal static class Matchers
     // Every number with this many digits fits decimal without rounding.
     private const int MAX_EXACT_DIGITS = 28;
 
+    // Time all regex fields together may take in one parse; also the limit of a single match.
+    internal static readonly TimeSpan RegexTimeLimit = TimeSpan.FromSeconds(1);
+    internal const string REGEX_TIMEOUT_ERROR = "matching took too long";
+
     private static bool IsDigit(char c) => c >= '0' && c <= '9';
 
     private static int CountDigits(string s, int start, int max = int.MaxValue)
@@ -58,12 +62,13 @@ internal static class Matchers
         return whole;
     }
 
-    // decimal.TryParse rounds a number with a fraction that has more digits than decimal holds; such a number fails here.
+    // decimal.TryParse rounds a number with a fraction that has more digits than decimal holds.
+    internal static bool FitsDecimal(string digits) => digits.IndexOf('.') < 0 || digits.TrimStart('0').Length - 1 <= MAX_EXACT_DIGITS;
+
     private static bool TryReadDecimal(string digits, out decimal value)
     {
         value = 0;
-        if (digits.IndexOf('.') >= 0 && digits.TrimStart('0').Length - 1 > MAX_EXACT_DIGITS) return false;
-        return decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
+        return FitsDecimal(digits) && decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
     }
 
     public static ValueMatcher<decimal> Decimal() => ctx =>
@@ -115,7 +120,7 @@ internal static class Matchers
     public static ValueMatcher<T> Regex<T>(string pattern, System.Text.RegularExpressions.RegexOptions options, Func<string, bool>? isPrefix, Func<System.Text.RegularExpressions.Match, T> convert)
     {
         if (string.IsNullOrEmpty(pattern)) throw new ArgumentException("Pattern must not be empty.", nameof(pattern));
-        var regex = new System.Text.RegularExpressions.Regex(@"\G(?:" + pattern + ")", options | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        var regex = new System.Text.RegularExpressions.Regex(@"\G(?:" + pattern + ")", options | System.Text.RegularExpressions.RegexOptions.CultureInvariant, RegexTimeLimit);
         return ctx =>
         {
             var m = regex.Match(ctx.Input, ctx.Start);

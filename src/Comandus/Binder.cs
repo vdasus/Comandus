@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 
 namespace Comandus;
@@ -88,6 +89,7 @@ internal static class Binder
                 // "1e400" becomes Infinity on .NET, while .NET Framework throws.
                 if (value is string && (converted is double d && (double.IsNaN(d) || double.IsInfinity(d)) || converted is float f && (float.IsNaN(f) || float.IsInfinity(f))))
                     throw Error(value, target, property, field, null);
+                if (value is string typed && IsChanged(typed, converted)) throw Error(value, target, property, field, null);
                 return converted;
             }
         }
@@ -97,6 +99,20 @@ internal static class Binder
         }
         throw Error(value, target, property, field, null);
     }
+
+    // Text that ChangeType accepts but does not keep: digits rounded away, or a date moved to the machine's time zone.
+    private static bool IsChanged(string text, object converted) => converted switch
+    {
+        decimal => !Matchers.FitsDecimal(text.Trim().TrimStart('+', '-')),
+        double d => IsOtherWholeNumber(text, d),
+        float f => IsOtherWholeNumber(text, f),
+        DateTime date => date.Kind != DateTimeKind.Unspecified,
+        _ => false,
+    };
+
+    // Whole numbers only: a fraction such as 0.1 is never exact in binary.
+    private static bool IsOtherWholeNumber(string text, double converted) =>
+        BigInteger.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole) && whole != new BigInteger(converted);
 
     private static bool StartsWithIsoDate(string text) =>
         text.Length >= 10 && DateTime.TryParseExact(text.Substring(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
